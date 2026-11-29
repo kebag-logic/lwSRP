@@ -15,6 +15,7 @@
  * accepts (IEEE 802.1Q-2018 10.8.1.2), a port holding a refused PDU refuses
  * receive, results are documented error codes, and destroying the
  * application frees every allocation.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #ifndef LWSRP_FUZZ_MRP_DRIVER_H
 #define LWSRP_FUZZ_MRP_DRIVER_H
@@ -24,7 +25,12 @@
 
 #include "shish_lan/mrp.h"
 
+/* Ports per application: three, so that propagation between ports runs.
+ * The end-station build defines one (CMakeLists.txt), the participant its
+ * switches are for (doc/integrator.md, one-port propagation). */
+#ifndef MRP_FUZZ_PORTS
 #define MRP_FUZZ_PORTS 3u
+#endif
 #define MRP_FUZZ_VALUE_MAX 64u
 
 /* The low nibble of a record's operation octet, modulo MRP_FUZZ_OP_COUNT. */
