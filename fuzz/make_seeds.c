@@ -112,16 +112,17 @@ static void write_pdus(const char *app_dir, uint8_t app_octet, const struct capt
     }
 }
 
-static void put_record(FILE *f, uint8_t op, const uint8_t *payload, size_t len)
+static void put_record(FILE *f, const char *path, uint8_t op, const uint8_t *payload, size_t len)
 {
     uint8_t header[FUZZ_RECORD_HEADER] = { op, (uint8_t)(len >> 8), (uint8_t)len };
     if (fwrite(header, 1, sizeof header, f) != sizeof header || (len != 0u && fwrite(payload, 1, len, f) != len)) {
-        fprintf(stderr, "make_seeds: cannot write an exchange seed\n");
-        exit(1);
+        fail_path("write", path);
     }
 }
 
-/* Every kept PDU in order on port 1, each followed by time and a transmit. */
+/* Every kept PDU in order on port 1 (port 0 when the build has one port, as
+ * the driver takes the port nibble modulo MRP_FUZZ_PORTS), each followed by
+ * time and a transmit. */
 static void write_exchange(const char *app_dir, const struct captured *c)
 {
     char path[SEED_PATH_MAX];
@@ -133,9 +134,9 @@ static void write_exchange(const char *app_dir, const struct captured *c)
     const uint8_t on_port_1 = 0x10u;
     const uint8_t ticks = 63u;
     for (size_t i = 0; i < c->count; ++i) {
-        put_record(f, on_port_1 | MRP_FUZZ_OP_RX, c->pdu[i], c->len[i]);
-        put_record(f, on_port_1 | MRP_FUZZ_OP_TICK, &ticks, 1u);
-        put_record(f, on_port_1 | MRP_FUZZ_OP_TRANSMIT, NULL, 0u);
+        put_record(f, path, on_port_1 | MRP_FUZZ_OP_RX, c->pdu[i], c->len[i]);
+        put_record(f, path, on_port_1 | MRP_FUZZ_OP_TICK, &ticks, 1u);
+        put_record(f, path, on_port_1 | MRP_FUZZ_OP_TRANSMIT, NULL, 0u);
     }
     if (fclose(f) != 0) {
         fail_path("close", path);

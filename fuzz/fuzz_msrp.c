@@ -3,8 +3,8 @@
  * libFuzzer harness for MSRP receive, mrp_rx() on an MSRP application
  * (IEEE 802.1Q-2018 clause 35).
  *
- * The stateful driver (mrp_driver.h) plays each input against a three-port
- * MSRP application. Local declarations name Talker Advertise, Talker Failed,
+ * The stateful driver (mrp_driver.h) plays each input against an MSRP
+ * application of three ports, or one in the end-station option set. Local declarations name Talker Advertise, Talker Failed,
  * Listener and Domain values (35.2.2), so received MRPDUs meet registered,
  * declared, replaced and leaving attributes, and LeaveAll in every state.
  *

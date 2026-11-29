@@ -9,7 +9,8 @@
  * operation count, so every octet value is valid; the high nibble selects
  * the port, modulo the port count. A count that does not divide 16 weights
  * the choice: with eleven operations, the first five each take two of the
- * sixteen nibble values and the rest one; with three ports, port 0 takes six.
+ * sixteen nibble values and the rest one; with three ports, port 0 takes six,
+ * and with one port every value selects port 0.
  *
  * A received MRPDU is copied into a heap buffer of exactly its length, so
  * AddressSanitizer reports any read past the PDU the parser was handed

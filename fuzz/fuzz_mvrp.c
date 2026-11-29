@@ -3,8 +3,8 @@
  * libFuzzer harness for MVRP receive, mrp_rx() on an MVRP application
  * (IEEE 802.1Q-2018 clause 11.2).
  *
- * The stateful driver (mrp_driver.h) plays each input against a three-port
- * MVRP application whose local declarations name VIDs. Beyond the driver's
+ * The stateful driver (mrp_driver.h) plays each input against an MVRP
+ * application of three ports, or one in the end-station option set, whose local declarations name VIDs. Beyond the driver's
  * checks, every registered or deregistered VID must be one the decoder can
  * produce, 1 through 4094 (the range mvrp.h gives), however a
  * vector's NumberOfValues runs past the last VID.

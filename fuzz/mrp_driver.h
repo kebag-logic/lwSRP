@@ -2,7 +2,8 @@
 /*
  * Stateful record driver shared by the MSRP, MVRP and MMRP harnesses.
  *
- * mrp_fuzz_run() creates one application with three configured ports, plays
+ * mrp_fuzz_run() creates one application with MRP_FUZZ_PORTS configured ports
+ * (three, or one in the end-station option set), plays
  * the input's records (fuzz_record.h) against it, then destroys it. A record
  * receives an MRPDU through mrp_rx(), ticks the timers, offers a transmit
  * opportunity, declares or withdraws a value, changes a port's role or

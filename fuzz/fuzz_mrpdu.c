@@ -54,7 +54,7 @@ static void on_attr(void *ctx, uint8_t attr_type, enum mrp_attr_event attr_event
 static void on_leaveall(void *ctx, uint8_t attr_type)
 {
     struct delivered *d = ctx;
-    (void)attr_type;
+    FUZZ_REQUIRE(d->ops->attr_len(attr_type) != 0u, "a delivered LeaveAll names a known attribute type");
     d->leave_alls++;
 }
 

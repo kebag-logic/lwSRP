@@ -3,8 +3,8 @@
  * libFuzzer harness for MMRP receive, mrp_rx() on an MMRP application
  * (IEEE 802.1Q-2018 clauses 10.9 to 10.12).
  *
- * The stateful driver (mrp_driver.h) plays each input against a three-port
- * MMRP application whose local declarations name service requirements and
+ * The stateful driver (mrp_driver.h) plays each input against an MMRP
+ * application of three ports, or one in the end-station option set, whose local declarations name service requirements and
  * MAC addresses. MMRP shares the MRPDU parser and MAD with MSRP and MVRP, so
  * this harness reaches their common code without AttributeListLength.
  *
