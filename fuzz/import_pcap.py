@@ -123,7 +123,7 @@ TEST_APPLICATION_OCTET = {"msrp": b"\x00", "mvrp": b"\x01", "mmrp": b"\x02"}
 TEST_MAGICS = {"usec": 0xA1B2C3D4, "nsec": 0xA1B23C4D}
 
 
-def test_frame(ethertype, pdu, tags=()):
+def synthetic_frame(ethertype, pdu, tags=()):
     """An Ethernet frame from a locally administered source, with tags."""
     out = bytes.fromhex("0180c200000e") + bytes.fromhex("020000000009")
     for tpid in tags:
@@ -131,7 +131,7 @@ def test_frame(ethertype, pdu, tags=()):
     return out + ethertype.to_bytes(2, "big") + pdu
 
 
-def test_capture(frames_in, order="<", magic=TEST_MAGICS["usec"], linktype=1, tail=b""):
+def synthetic_capture(frames_in, order="<", magic=TEST_MAGICS["usec"], linktype=1, tail=b""):
     out = struct.pack(order + "IHHiIII", magic, 2, 4, 0, 0, 65535, linktype)
     for frame in frames_in:
         out += struct.pack(order + "IIII", 0, 0, len(frame), len(frame)) + frame
@@ -166,22 +166,22 @@ def run_case(work, name, content):
 
 def check_formats(work):
     """Every magic in each byte order; tags dropped; other EtherTypes and repeats skipped."""
-    frames = [test_frame(0x22EA, TEST_PDU), test_frame(0x88F5, TEST_PDU, (0x8100,)),
-              test_frame(0x88F6, TEST_OTHER_PDU, (0x88A8, 0x8100)), test_frame(0x0800, bytes(40)),
-              test_frame(0x22EA, TEST_PDU)]
+    frames = [synthetic_frame(0x22EA, TEST_PDU), synthetic_frame(0x88F5, TEST_PDU, (0x8100,)),
+              synthetic_frame(0x88F6, TEST_OTHER_PDU, (0x88A8, 0x8100)), synthetic_frame(0x0800, bytes(40)),
+              synthetic_frame(0x22EA, TEST_PDU)]
     want = {**expected_seeds("msrp", TEST_PDU), **expected_seeds("mvrp", TEST_PDU),
             **expected_seeds("mmrp", TEST_OTHER_PDU)}
     for order in "<>":
         for kind, magic in TEST_MAGICS.items():
             result = run_case(work, f"formats-{kind}-{'le' if order == '<' else 'be'}",
-                              test_capture(frames, order, magic))
+                              synthetic_capture(frames, order, magic))
             check(result == (3, want), f"the {kind} {order} capture gives each distinct MRPDU's seeds exactly")
 
 
 def check_refusals(work):
     """Files that are not classic Ethernet captures are refused, naming them."""
     refusals = {"short": b"\xd4\xc3\xb2\xa1", "pcapng": bytes.fromhex("0a0d0d0a") + bytes(28),
-                "not-ethernet": test_capture([test_frame(0x22EA, TEST_PDU)], linktype=105)}
+                "not-ethernet": synthetic_capture([synthetic_frame(0x22EA, TEST_PDU)], linktype=105)}
     for name, content in refusals.items():
         result = run_case(work, name, content)
         check(isinstance(result, str) and name in result, f"the {name} file is refused by name")
@@ -189,11 +189,11 @@ def check_refusals(work):
 
 def check_truncation(work):
     """A truncated frame or record header ends the file; earlier frames are kept."""
-    kept = test_frame(0x22EA, TEST_PDU)
+    kept = synthetic_frame(0x22EA, TEST_PDU)
     # The cut frame is a real MRP frame, so writing it anyway would show.
-    cut = test_frame(0x88F5, TEST_OTHER_PDU)
-    cut_frame = test_capture([kept]) + struct.pack("<IIII", 0, 0, len(cut) + 4, len(cut) + 4) + cut
-    cut_header = test_capture([kept], tail=bytes(9))
+    cut = synthetic_frame(0x88F5, TEST_OTHER_PDU)
+    cut_frame = synthetic_capture([kept]) + struct.pack("<IIII", 0, 0, len(cut) + 4, len(cut) + 4) + cut
+    cut_header = synthetic_capture([kept], tail=bytes(9))
     for name, content in (("cut-frame", cut_frame), ("cut-header", cut_header)):
         check(run_case(work, name, content) == (1, expected_seeds("msrp", TEST_PDU)),
               f"the {name} capture keeps the frame before the truncation")
