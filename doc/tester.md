@@ -389,6 +389,11 @@ Removing switch dispatch must fail its link with the missing public symbols.
 Header and warning regressions intentionally fail compilation or dependency checks.
 The checks do not prove target linking or network conformance.
 
+## Fuzz the receive path
+
+The [fuzzing guide](fuzzing.md) builds and runs sanitizer harnesses for the parser and each application's receive path.
+Its jobs are time-bounded campaigns, separate from the unit target.
+
 ## Documentation checks
 
 Run the [link, sentence, reference, and graph checks](tools/README.md).
