@@ -4,9 +4,10 @@
  * (IEEE 802.1Q-2018 clause 35).
  *
  * The stateful driver (mrp_driver.h) plays each input against an MSRP
- * application of three ports, or one in the end-station option set. Local declarations name Talker Advertise, Talker Failed,
- * Listener and Domain values (35.2.2), so received MRPDUs meet registered,
- * declared, replaced and leaving attributes, and LeaveAll in every state.
+ * application of three ports, or one in the end-station option set. Local
+ * declarations name Talker Advertise, Talker Failed, Listener and Domain
+ * values (35.2.2), so received MRPDUs meet registered, declared, replaced and
+ * leaving attributes, and LeaveAll in every state.
  *
  * Beyond the driver's checks, each indication must carry a value the decoder
  * could produce: a Listener declaration other than Ignore (35.2.2.7.2), a
