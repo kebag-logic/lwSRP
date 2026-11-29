@@ -9,6 +9,7 @@
  * this harness reaches their common code without AttributeListLength.
  *
  * Build, run and reproduce: doc/fuzzing.md.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -62,7 +63,7 @@ static const struct mrp_fuzz_target target = {
     .create = create,
     .destroy = mmrp_app_destroy,
     .types = types,
-    .n_types = sizeof types,
+    .n_types = sizeof types / sizeof types[0],
     .make_value = make_value,
 };
 

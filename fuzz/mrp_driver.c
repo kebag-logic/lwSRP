@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Stateful record driver; the contract is in mrp_driver.h.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #include "mrp_driver.h"
 
@@ -16,8 +17,10 @@
 #define FUZZ_JOIN_CS 20u
 #define FUZZ_LEAVE_CS 60u
 #define FUZZ_LEAVEALL_CS 1000u
-/* One TICK record advances (argument + 1) times this many centiseconds,
- * so a single record can reach the LeaveAll period. */
+/* One TICK record advances (argument + 1) times this many centiseconds, so
+ * up to 1024 cs. The LeaveAll timer is drawn from 1001 to 1499 cs
+ * (mrp_mad.c, leaveall_draw), so one record reaches it only for the shorter
+ * draws, and two records always do. */
 #define FUZZ_TICKS_PER_STEP 4u
 /* An Ethernet payload; the CAPACITY record selects smaller buffers. */
 #define FUZZ_TX_MAX 1500u
@@ -100,6 +103,8 @@ static void declaration(struct driver *d, uint8_t port, const struct fuzz_record
     int result = declare ? mrp_mad_join(d->app, port, type, value, (arg & 0x80u) != 0u)
                          : mrp_mad_leave(d->app, port, type, value);
     FUZZ_REQUIRE(documented_result(result), "a declaration returns a documented result");
+    FUZZ_REQUIRE(!d->retained[port] || result == -SHLAN_ERROR_INVALID,
+                 "a port holding a refused PDU refuses local declarations");
 }
 
 /* A buffer holding a refused PDU keeps its capacity until it is sent. */
@@ -112,6 +117,8 @@ static void set_capacity(struct driver *d, uint8_t port, uint8_t arg)
 
 static void play(struct driver *d, const struct fuzz_record *r)
 {
+    /* Taking each nibble modulo a count that does not divide 16 weights the
+     * selection (fuzz_record.h); every operation and port stays reachable. */
     uint8_t port = (uint8_t)((r->op >> 4) % MRP_FUZZ_PORTS);
     uint8_t arg = fuzz_arg(r);
     bool on = (arg & 1u) != 0u;
@@ -126,8 +133,10 @@ static void play(struct driver *d, const struct fuzz_record *r)
     case MRP_FUZZ_OP_PERIODIC:     mrp_set_periodic(d->app, port, on); break;
     case MRP_FUZZ_OP_RECLAIM:      (void)mrp_reclaim(d->app, port); break;
     case MRP_FUZZ_OP_ALLOC_FAIL:   fuzz_alloc_fail_after(arg); break;
-    case MRP_FUZZ_OP_CAPACITY:
-    default:                       set_capacity(d, port, arg); break;
+    case MRP_FUZZ_OP_CAPACITY:     set_capacity(d, port, arg); break;
+    /* Unreachable: the selector is taken modulo MRP_FUZZ_OP_COUNT above;
+     * the label keeps -Wswitch quiet about MRP_FUZZ_OP_COUNT itself. */
+    default:                       break;
     }
 }
 
@@ -135,7 +144,8 @@ static void configure(struct driver *d)
 {
     for (uint8_t port = 0; port < MRP_FUZZ_PORTS; ++port) {
         d->capacity[port] = FUZZ_TX_MAX;
-        /* Port 0 is point-to-point and the others shared media, so both rule sets run. */
+        /* Port 0 is point-to-point and the others shared media, so both rule
+         * sets run when the build has more than one port. */
         int r = mrp_port_configure(d->app, port, FUZZ_JOIN_CS, FUZZ_LEAVE_CS, FUZZ_LEAVEALL_CS,
                                    0x5eed0000u + port, port == 0u);
         FUZZ_REQUIRE(r == 0, "the default timers configure");

@@ -7,6 +7,7 @@
  * destroying an application frees everything it allocated, and it can fail
  * one chosen allocation, so receive meets the allocation failures that
  * mrp.h promises to recover from.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #ifndef LWSRP_FUZZ_ALLOC_H
 #define LWSRP_FUZZ_ALLOC_H

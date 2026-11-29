@@ -2,6 +2,7 @@
 /*
  * Fault-injecting allocation port; the contract is in fuzz_alloc.h.
  * shlan_printf discards its output, so a fuzz run's log holds only findings.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #include <stdlib.h>
 

@@ -15,6 +15,7 @@
  * 10.8.3), and every delivered event is an AttributeEvent (10.8.2.5).
  *
  * Build, run and reproduce: doc/fuzzing.md.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #include <stddef.h>
 #include <stdint.h>

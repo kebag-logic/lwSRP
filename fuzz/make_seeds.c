@@ -10,6 +10,7 @@
  * are written as mrpdu seeds (an application octet, then the PDU) and as
  * receive records (fuzz_record.h, mrp_driver.h) for the stateful harness.
  * Exits non-zero, naming the path, if a file cannot be written.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #include <errno.h>
 #include <stdbool.h>

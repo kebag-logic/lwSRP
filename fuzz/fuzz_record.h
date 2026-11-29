@@ -7,7 +7,9 @@
  * A record cut short by the end of the input carries the octets that remain.
  * The low nibble of the operation octet selects the operation, modulo the
  * operation count, so every octet value is valid; the high nibble selects
- * the port, modulo the port count.
+ * the port, modulo the port count. A count that does not divide 16 weights
+ * the choice: with eleven operations, the first five each take two of the
+ * sixteen nibble values and the rest one; with three ports, port 0 takes six.
  *
  * A received MRPDU is copied into a heap buffer of exactly its length, so
  * AddressSanitizer reports any read past the PDU the parser was handed
@@ -16,6 +18,7 @@
  * Inputs: the libFuzzer input. Outputs: records, PDU copies, and an abort
  * naming the invariant when a harness check fails.
  * Build, run and reproduce: doc/fuzzing.md.
+ * Issue: kebag-logic/lwSRP#24.
  */
 #ifndef LWSRP_FUZZ_RECORD_H
 #define LWSRP_FUZZ_RECORD_H
