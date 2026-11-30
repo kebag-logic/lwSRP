@@ -13,7 +13,8 @@ takes; a frame with no MRPDU octet after its EtherType is skipped.
 Each distinct MRPDU is written as a receive record (fuzz_record.h) for its
 application's harness, and as an mrpdu seed (an application octet, then the
 PDU) whose name also names the application. An MRPDU longer than a record's
-65535 octets is cut, and the cut is reported with its length. A record that
+65535 octets is cut, and the cut is reported once, with its length; repeats
+are found after the cut. A record that
 runs past the end of its file is reported, naming the file and the octet
 offset, and skipped. The PDUs keep their stream and address values, so keep
 imported seeds out of the repository. Exits 1, naming the file, for a file
@@ -95,21 +96,22 @@ def write(directory, name, content):
 def import_captures(out, captures):
     """Write the seeds of every capture; return how many MRPDUs were written.
 
-    A repeated MRPDU is skipped, so the count is that of distinct MRPDUs.
+    An MRPDU is cut to one record before repeats are found, so a repeated
+    record is skipped and the count is that of distinct seeds.
     """
     seen = set()
     written = 0
     for capture in captures:
         for frame in frames(capture):
-            ethertype, pdu = mrpdu(frame)
+            ethertype, whole = mrpdu(frame)
+            pdu = whole[:RECORD_MAX]
             if ethertype not in APPLICATIONS or (ethertype, pdu) in seen:
                 continue
             seen.add((ethertype, pdu))
             harness, application = APPLICATIONS[ethertype]
-            if len(pdu) > RECORD_MAX:
-                print(f"{capture}: a {len(pdu)}-octet MRPDU is cut to the {RECORD_MAX} octets of one record",
+            if len(whole) > RECORD_MAX:
+                print(f"{capture}: a {len(whole)}-octet MRPDU is cut to the {RECORD_MAX} octets of one record",
                       file=sys.stderr)
-            pdu = pdu[:RECORD_MAX]
             digest = hashlib.sha1(pdu).hexdigest()[:12]
             write(out / harness, f"capture-{digest}", bytes([RECORD_RX]) + struct.pack(">H", len(pdu)) + pdu)
             write(out / "mrpdu", f"capture-{harness}-{digest}", bytes([application]) + pdu)
@@ -198,11 +200,17 @@ def check_formats(work):
 
 
 def check_long_mrpdu(work):
-    """An MRPDU longer than one record is cut to the record's 65535 octets, and the cut reported."""
+    """An MRPDU longer than one record is cut to 65535 octets and reported once; one of 65535 is not cut."""
     long_pdu = bytes(range(256)) * 280
-    result = run_case(work, "long", synthetic_capture([synthetic_frame(0x88F5, long_pdu)]))
-    check(result[:2] == (1, expected_seeds("mvrp", long_pdu[:65535])), "a long MRPDU is cut to one record")
-    check(f"a {len(long_pdu)}-octet MRPDU is cut" in result[2], "the cut is reported with the MRPDU's length")
+    # The same first 65535 octets with another tail: a repeat once both are cut.
+    same_record = long_pdu[:-1] + b"\x00"
+    result = run_case(work, "long", synthetic_capture([synthetic_frame(0x88F5, long_pdu),
+                                                       synthetic_frame(0x88F5, same_record)]))
+    check(result[:2] == (1, expected_seeds("mvrp", long_pdu[:65535])), "long MRPDUs are cut to one record")
+    check(result[2].count(f"long.pcap: a {len(long_pdu)}-octet MRPDU is cut") == 1 and result[2].count("\n") == 1,
+          "the cut is reported once, with the file and the MRPDU's length")
+    exact = run_case(work, "exact", synthetic_capture([synthetic_frame(0x88F5, long_pdu[:65535])]))
+    check(exact == (1, expected_seeds("mvrp", long_pdu[:65535]), ""), "a 65535-octet MRPDU is neither cut nor reported")
 
 
 def check_refusals(work):
