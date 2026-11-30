@@ -59,7 +59,7 @@ Install [Clang](https://clang.llvm.org/) with its libFuzzer runtime, and [CMake]
 The [job script](../fuzz/run_job.sh) also needs [Bash](https://www.gnu.org/software/bash/), [GNU coreutils](https://www.gnu.org/software/coreutils/) and [GNU diffutils](https://www.gnu.org/software/diffutils/).
 It locks with [flock](https://man7.org/linux/man-pages/man1/flock.1.html) from util-linux.
 The [capture importer](../fuzz/import_pcap.py) needs [Python](https://docs.python.org/3/) 3.
-Set FUZZ_WORK to a writable scratch directory outside the checkout.
+Set FUZZ_WORK to a writable scratch directory outside the checkout, one per checkout.
 Run these commands from the repository root.
 
 ~~~sh
@@ -79,6 +79,7 @@ The [capture importer](../fuzz/import_pcap.py) adds MRPDUs from [classic pcap fi
 It drops the Ethernet addresses and every C-tag and S-tag.
 Each parser seed's name includes its application, so one PDU under two EtherTypes gives two seeds.
 It refuses a file that is not a classic Ethernet capture, naming it, and reports and skips a truncated record.
+It cuts an MRPDU longer than a record's 65535 octets, reports the cut once with its length, and finds repeats after the cut.
 Imported PDUs keep their stream and address values, so keep them out of the repository.
 The self-test option imports synthetic captures and compares the name and content of every seed written.
 Its cases cover all four pcap magics, the link-type and file refusals, tags, other EtherTypes, repeats and truncations.
@@ -114,12 +115,13 @@ Replace the seed placeholder with a positive integer that no running job uses.
 | 0 | The time ended without a finding. | Nothing. |
 | 1 | A finding, with a crash, leak or OOM input. | Reproduce it as below. |
 | 2 | A usage error, including a FUZZ_WORK inside the checkout through any symlinked path. | Fix the command. |
-| 3 | A setup failure, or libFuzzer stopped without writing an input. | Read the job's standard error and log. |
+| 3 | A setup failure, a FUZZ_WORK built from another checkout, or libFuzzer stopped without writing an input. | Read the job's standard error and log. |
 | 4 | Only a timeout, with a timeout input. | Triage it as below. |
-| 5 | A SIGTERM or SIGINT to the script, its process group or libFuzzer stopped the job without an input. | Restart the job if its time is still wanted. |
+| 5 | A SIGTERM or SIGINT to the script, its group or the running step stopped the job without an input, during setup or fuzzing. | Restart the job if its time is still wanted. |
 
-The script forwards a stop it receives to libFuzzer, so no libFuzzer outlives the job.
-Under [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), the command's own status is that tool's 124, and the job log still records the interruption.
+The script ends the running step's whole process group, so no build, seeding or libFuzzer outlives the job.
+A stop that arrives after libFuzzer has ended does not change the status.
+Under [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), the command exits with timeout's own status 124, and the job log still records the interruption.
 
 A slow-unit input is information, not a finding, and does not change the exit status.
 
