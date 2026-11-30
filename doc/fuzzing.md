@@ -118,6 +118,8 @@ Replace the seed placeholder with a positive integer that no running job uses.
 | 4 | Only a timeout, with a timeout input. | Triage it as below. |
 | 5 | A stop, as defined under [Stops](#stops), with no input from this run. | Restart the job if its time is still wanted. |
 
+A slow-unit input is information, not a finding, and does not change the exit status.
+
 ### Stops
 
 This is the whole contract for stopping a job:
@@ -138,14 +140,12 @@ This is the whole contract for stopping a job:
   After a SIGKILL to the script, its running step may outlive it.
   A SIGKILL that reaches the build's own processes, or a host failure, can leave an unfinished program in the build directory.
   Later jobs then exit 3.
-  Delete the job's FUZZ_WORK/build-SET (SET is its option set), and the next job rebuilds it.
+  Delete the job's FUZZ_WORK/build-BUILD (BUILD is its option set), and the next job rebuilds it.
   Without a writable standard error, a usage error or a stop exits 3.
 - C7, timeout: under [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), the command exits with timeout's own status 124.
   The job log records a stop while libFuzzer runs; a stop during setup is reported on standard error only.
 - C8, one FUZZ_WORK per checkout: this is an instruction, and the script does not check it.
   A build directory keeps building the source it was configured from, so a second checkout would fuzz the first one's code.
-
-A slow-unit input is information, not a finding, and does not change the exit status.
 
 ## Reproduce a finding
 

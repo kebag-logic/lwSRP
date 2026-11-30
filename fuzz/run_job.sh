@@ -18,9 +18,10 @@
 # generated seeds into FUZZ_WORK/seeds once per build of make_seeds, and adds
 # every seed of FUZZ_WORK/seeds/HARNESS, generated or imported, to the shared
 # corpus FUZZ_WORK/corpus/BUILD-HARNESS that it lacks. So seeds may be imported
-# before or after any job, any number of jobs may run at once, and a job that
-# stops early loses only its own time. A seed whose content make_seeds changed
-# replaces the corpus copy of the same name. Each run appends to
+# before or after any job, any number of jobs may run at once, and a job
+# stopped as doc/fuzzing.md (Stops) describes loses only its own time. A seed
+# whose content make_seeds changed replaces the corpus copy of the same name.
+# Each run appends to
 # FUZZ_WORK/logs/BUILD-HARNESS-SEED.log and writes its findings to
 # FUZZ_WORK/artifacts/BUILD-HARNESS/ as SEED-START-PID-KIND-HASH (START in Unix
 # seconds, PID this script's), its own run name first, so that each run counts
