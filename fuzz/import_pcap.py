@@ -9,19 +9,24 @@ Reads classic pcap files of Ethernet frames (microsecond or nanosecond, either
 byte order) and keeps MSRP, MVRP and MMRP frames (IEEE 802.1Q-2018 Table
 10-2). The Ethernet addresses are dropped, and so is every IEEE 802.1Q C-tag
 (0x8100) or S-tag (0x88A8), stacked or not, leaving the MRPDU that mrp_rx()
-takes.
+takes; a frame with no MRPDU octet after its EtherType is skipped.
 Each distinct MRPDU is written as a receive record (fuzz_record.h) for its
 application's harness, and as an mrpdu seed (an application octet, then the
-PDU) whose name also names the application. A record that runs past the end
-of its file is reported and skipped. The PDUs keep their stream and address
-values, so keep imported seeds out of the repository. Exits non-zero, naming
-the file, for a file that is not a classic Ethernet pcap file.
---self-test imports synthetic captures and checks every rule above, comparing
-the name and content of every seed written.
+PDU) whose name also names the application. An MRPDU longer than a record's
+65535 octets is cut, and the cut is reported with its length. A record that
+runs past the end of its file is reported, naming the file and the octet
+offset, and skipped. The PDUs keep their stream and address values, so keep
+imported seeds out of the repository. Exits 1, naming the file, for a file
+that is not a classic Ethernet pcap file.
+--self-test imports synthetic captures and checks every rule above: the name
+and content of every seed written, every report on standard error, and the
+exit status of a refusal.
 Issue: kebag-logic/lwSRP#24.
 """
 import argparse
+import contextlib
 import hashlib
+import io
 from pathlib import Path
 import struct
 import sys
@@ -101,6 +106,9 @@ def import_captures(out, captures):
                 continue
             seen.add((ethertype, pdu))
             harness, application = APPLICATIONS[ethertype]
+            if len(pdu) > RECORD_MAX:
+                print(f"{capture}: a {len(pdu)}-octet MRPDU is cut to the {RECORD_MAX} octets of one record",
+                      file=sys.stderr)
             pdu = pdu[:RECORD_MAX]
             digest = hashlib.sha1(pdu).hexdigest()[:12]
             write(out / harness, f"capture-{digest}", bytes([RECORD_RX]) + struct.pack(">H", len(pdu)) + pdu)
@@ -132,6 +140,11 @@ def synthetic_frame(ethertype, pdu, tags=()):
 
 
 def synthetic_capture(frames_in, order="<", magic=TEST_MAGICS["usec"], linktype=1, tail=b""):
+    """A classic pcap file of frames_in, in struct byte order `order`.
+
+    magic and linktype fill the file header; tail is raw octets after the last
+    record, for the truncation cases.
+    """
     out = struct.pack(order + "IHHiIII", magic, 2, 4, 0, 0, 65535, linktype)
     for frame in frames_in:
         out += struct.pack(order + "IIII", 0, 0, len(frame), len(frame)) + frame
@@ -153,38 +166,56 @@ def check(condition, what):
 
 
 def run_case(work, name, content):
-    """Import one capture: (count, {seed name: content}), or the refusal text."""
+    """Import one capture: (count, {seed name: content}, its reports), or the refusal text.
+
+    The reports on standard error are captured, so the self-test checks them
+    and prints none of them.
+    """
     capture = work / f"{name}.pcap"
     capture.write_bytes(content)
     out = work / name
+    reports = io.StringIO()
     try:
-        count = import_captures(out, [capture])
+        with contextlib.redirect_stderr(reports):
+            count = import_captures(out, [capture])
     except CaptureError as error:
         return str(error)
-    return count, {str(f.relative_to(out)): f.read_bytes() for f in out.rglob("*") if f.is_file()}
+    seeds = {str(f.relative_to(out)): f.read_bytes() for f in out.rglob("*") if f.is_file()}
+    return count, seeds, reports.getvalue()
 
 
 def check_formats(work):
     """Every magic in each byte order; tags dropped; other EtherTypes and repeats skipped."""
-    frames = [synthetic_frame(0x22EA, TEST_PDU), synthetic_frame(0x88F5, TEST_PDU, (0x8100,)),
-              synthetic_frame(0x88F6, TEST_OTHER_PDU, (0x88A8, 0x8100)), synthetic_frame(0x0800, bytes(40)),
-              synthetic_frame(0x22EA, TEST_PDU)]
+    case_frames = [synthetic_frame(0x22EA, TEST_PDU), synthetic_frame(0x88F5, TEST_PDU, (0x8100,)),
+                   synthetic_frame(0x88F6, TEST_OTHER_PDU, (0x88A8, 0x8100)), synthetic_frame(0x0800, bytes(40)),
+                   synthetic_frame(0x22EA, b""), synthetic_frame(0x22EA, TEST_PDU)]
     want = {**expected_seeds("msrp", TEST_PDU), **expected_seeds("mvrp", TEST_PDU),
             **expected_seeds("mmrp", TEST_OTHER_PDU)}
-    for order in "<>":
+    for order, endian in (("<", "le"), (">", "be")):
         for kind, magic in TEST_MAGICS.items():
-            result = run_case(work, f"formats-{kind}-{'le' if order == '<' else 'be'}",
-                              synthetic_capture(frames, order, magic))
-            check(result == (3, want), f"the {kind} {order} capture gives each distinct MRPDU's seeds exactly")
+            result = run_case(work, f"formats-{kind}-{endian}", synthetic_capture(case_frames, order, magic))
+            check(result == (3, want, ""), f"the {kind} {endian} capture gives each distinct MRPDU's seeds exactly")
+
+
+def check_long_mrpdu(work):
+    """An MRPDU longer than one record is cut to the record's 65535 octets, and the cut reported."""
+    long_pdu = bytes(range(256)) * 280
+    result = run_case(work, "long", synthetic_capture([synthetic_frame(0x88F5, long_pdu)]))
+    check(result[:2] == (1, expected_seeds("mvrp", long_pdu[:65535])), "a long MRPDU is cut to one record")
+    check(f"a {len(long_pdu)}-octet MRPDU is cut" in result[2], "the cut is reported with the MRPDU's length")
 
 
 def check_refusals(work):
-    """Files that are not classic Ethernet captures are refused, naming them."""
+    """Files that are not classic Ethernet captures are refused, naming them, and the command exits 1."""
     refusals = {"short": b"\xd4\xc3\xb2\xa1", "pcapng": bytes.fromhex("0a0d0d0a") + bytes(28),
                 "not-ethernet": synthetic_capture([synthetic_frame(0x22EA, TEST_PDU)], linktype=105)}
     for name, content in refusals.items():
         result = run_case(work, name, content)
         check(isinstance(result, str) and name in result, f"the {name} file is refused by name")
+        message = io.StringIO()
+        with contextlib.redirect_stderr(message):
+            status = main(["--out", str(work / f"{name}-command"), str(work / f"{name}.pcap")])
+        check(status == 1 and f"{name}.pcap" in message.getvalue(), f"the command exits 1 for the {name} file")
 
 
 def check_truncation(work):
@@ -194,28 +225,34 @@ def check_truncation(work):
     cut = synthetic_frame(0x88F5, TEST_OTHER_PDU)
     cut_frame = synthetic_capture([kept]) + struct.pack("<IIII", 0, 0, len(cut) + 4, len(cut) + 4) + cut
     cut_header = synthetic_capture([kept], tail=bytes(9))
-    for name, content in (("cut-frame", cut_frame), ("cut-header", cut_header)):
-        check(run_case(work, name, content) == (1, expected_seeds("msrp", TEST_PDU)),
+    # The second record starts after the 24-octet file header and the first record.
+    offset = 24 + 16 + len(kept)
+    for name, content, what in (("cut-frame", cut_frame, "frame"), ("cut-header", cut_header, "record header")):
+        result = run_case(work, name, content)
+        check(result[:2] == (1, expected_seeds("msrp", TEST_PDU)),
               f"the {name} capture keeps the frame before the truncation")
+        check(f"{name}.pcap: {what} at octet {offset} is truncated" in result[2],
+              f"the {name} report names the file and the octet")
 
 
 def self_test():
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         check_formats(work)
+        check_long_mrpdu(work)
         check_refusals(work)
         check_truncation(work)
-    print("import_pcap self-test: four formats, tags, EtherTypes, repeats, seed contents, "
-          "refusals and truncations pass")
+    print("import_pcap self-test: four formats, tags, EtherTypes, empty MRPDUs, repeats, long MRPDUs, "
+          "seed contents, reports, refusals, exit status and truncations pass")
     return 0
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, help="seed directory, as make_seeds writes")
     parser.add_argument("--self-test", action="store_true", help="check the importer on synthetic captures")
     parser.add_argument("captures", type=Path, nargs="*")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.self_test:
         return self_test()
     if args.out is None or not args.captures:
