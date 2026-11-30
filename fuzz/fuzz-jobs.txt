@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# One 20-minute restartable fuzz job per harness and option set (doc/fuzzing.md).
+# Issue: kebag-logic/lwSRP#24.
+# Run each line from the repository root with FUZZ_WORK set to a scratch
+# directory, replacing {seed} with a positive integer unique among running jobs.
+fuzz/run_job.sh mrpdu {seed} 1200 default
+fuzz/run_job.sh msrp {seed} 1200 default
+fuzz/run_job.sh mvrp {seed} 1200 default
+fuzz/run_job.sh mmrp {seed} 1200 default
+fuzz/run_job.sh mrpdu {seed} 1200 milan-scale
+fuzz/run_job.sh msrp {seed} 1200 milan-scale
+fuzz/run_job.sh mvrp {seed} 1200 milan-scale
+fuzz/run_job.sh mmrp {seed} 1200 milan-scale
+fuzz/run_job.sh mrpdu {seed} 1200 end-station
+fuzz/run_job.sh msrp {seed} 1200 end-station
+fuzz/run_job.sh mvrp {seed} 1200 end-station
+fuzz/run_job.sh mmrp {seed} 1200 end-station

@@ -3,6 +3,15 @@
 
 ## Unreleased
 
+### Receive-path fuzz harnesses
+
+[Pull request 23](https://github.com/kebag-logic/lwSRP/pull/23) adds libFuzzer harnesses for [issue 24](https://github.com/kebag-logic/lwSRP/issues/24).
+They cover the [MRPDU parser](src/core/mrp_pdu.c) and the MSRP, MVRP and MMRP receive paths, under AddressSanitizer and UndefinedBehaviorSanitizer.
+They run in the default, milan-scale and end-station option sets, from a separate [build definition](fuzz/CMakeLists.txt).
+The [job script](fuzz/run_job.sh), its [job list](fuzz/fuzz-jobs.txt) and the [capture importer](fuzz/import_pcap.py) support long campaigns on idle cores.
+The [fuzzing guide](doc/fuzzing.md) describes how to build, run and reproduce.
+No library source, test or root build file changes.
+
 ### Build options for an end station's MRP work
 
 [Pull request 22](https://github.com/kebag-logic/lwSRP/pull/22) adds nine build options, each off by default.

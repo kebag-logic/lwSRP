@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+# libFuzzer dictionary for the MRPDU harnesses (doc/fuzzing.md).
+# Issue: kebag-logic/lwSRP#24.
+# Field values from IEEE 802.1Q-2018 10.8, 11.2 and 35.2.
+
+# 10.8.2.9 EndMark, and VectorHeaders with and without LeaveAll (10.8.2.8).
+endmark="\x00\x00"
+vector_one="\x00\x01"
+vector_three="\x00\x03"
+leaveall_none="\x20\x00"
+leaveall_one="\x20\x01"
+values_max="\x1f\xff"
+
+# 10.8.2.10.1 ThreePackedEvents: New, JoinIn, In, JoinMt, Mt, Lv as e1.
+three_new="\x00"
+three_joinin_mt_mt="\x40"
+three_in_mt_mt="\x64"
+three_joinmt_mt_mt="\x88"
+three_mt_mt_mt="\xac"
+three_lv_mt_mt="\xd0"
+three_largest="\xd7"
+three_reserved="\xd8"
+
+# 35.2.2 MSRP Messages: AttributeType and AttributeLength.
+msrp_talker_advertise="\x01\x19"
+msrp_talker_failed="\x02\x22"
+msrp_listener="\x03\x08"
+msrp_domain="\x04\x04"
+# 35.2.2.7.2 FourPackedEvents: Ready in the first slot, all Ready.
+four_ready="\x80"
+four_all_ready="\xaa"
+
+# 11.2.3 MVRP Message, VID 1 and VID 4094.
+mvrp_vid="\x01\x02"
+vid_first="\x00\x01"
+vid_last="\x0f\xfe"
+
+# 10.12.1 MMRP Messages: service requirement and MAC.
+mmrp_svc="\x01\x01"
+mmrp_mac="\x02\x06"
