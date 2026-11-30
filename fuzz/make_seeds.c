@@ -28,7 +28,9 @@
 
 #define SEED_PDUS 16u
 #define SEED_PDU_MAX 1500u
-#define SEED_PATH_MAX 512u
+/* Linux's PATH_MAX, spelled here because ISO C does not declare it; a
+ * longer seed path is refused (seed_path). */
+#define SEED_PATH_MAX 4096u
 /* Past one LeaveAll period of 1000 cs (IEEE 802.1Q-2018 Table 10-7). */
 #define SEED_TICKS 1600u
 
@@ -46,10 +48,22 @@ static void fail_path(const char *what, const char *path)
     exit(1);
 }
 
+/* OUTPUT_DIR/DIR, or OUTPUT_DIR/DIR/NAME when name is not NULL. A path that
+ * does not fit is refused, not cut: cut paths would merge seeds silently. */
+static void seed_path(char path[SEED_PATH_MAX], const char *dir, const char *name)
+{
+    int n = name != NULL ? snprintf(path, SEED_PATH_MAX, "%s/%s/%s", output_dir, dir, name)
+                         : snprintf(path, SEED_PATH_MAX, "%s/%s", output_dir, dir);
+    if (n < 0 || (size_t)n >= SEED_PATH_MAX) {
+        fprintf(stderr, "make_seeds: path too long: %s/%s/%s\n", output_dir, dir, name != NULL ? name : "");
+        exit(1);
+    }
+}
+
 static void make_dir(const char *name)
 {
     char path[SEED_PATH_MAX];
-    snprintf(path, sizeof path, "%s/%s", output_dir, name);
+    seed_path(path, name, NULL);
     if (mkdir(path, 0777) != 0 && errno != EEXIST) {
         fail_path("create", path);
     }
@@ -59,7 +73,7 @@ static void write_file(const char *dir, const char *name, const uint8_t *head, s
                        const uint8_t *body, size_t body_len)
 {
     char path[SEED_PATH_MAX];
-    snprintf(path, sizeof path, "%s/%s/%s", output_dir, dir, name);
+    seed_path(path, dir, name);
     FILE *f = fopen(path, "wb");
     if (f == NULL || fwrite(head, 1, head_len, f) != head_len || fwrite(body, 1, body_len, f) != body_len ||
         fclose(f) != 0) {
@@ -126,7 +140,7 @@ static void put_record(FILE *f, const char *path, uint8_t op, const uint8_t *pay
 static void write_exchange(const char *app_dir, const struct captured *c)
 {
     char path[SEED_PATH_MAX];
-    snprintf(path, sizeof path, "%s/%s/exchange", output_dir, app_dir);
+    seed_path(path, app_dir, "exchange");
     FILE *f = fopen(path, "wb");
     if (f == NULL) {
         fail_path("open", path);
