@@ -3,19 +3,19 @@
  * Stateful record driver shared by the MSRP, MVRP and MMRP harnesses.
  *
  * mrp_fuzz_run() creates one application with MRP_FUZZ_PORTS configured ports
- * (three, or one in the end-station option set), plays
- * the input's records (fuzz_record.h) against it, then destroys it. A record
- * receives an MRPDU through mrp_rx(), ticks the timers, offers a transmit
- * opportunity, declares or withdraws a value, changes a port's role or
- * periodic state, reclaims attributes, arms an allocation failure, or sets a
- * port's transmit capacity. Each harness supplies a target describing its
- * application's local declarations.
+ * (three, or one in the end-station option set), plays the input's records
+ * (fuzz_record.h) against it, then destroys it. A record receives an MRPDU
+ * through mrp_rx(), ticks the timers, offers a transmit opportunity, declares
+ * or withdraws a value, changes a port's role or periodic state, reclaims
+ * attributes, arms an allocation failure, or sets a port's transmit capacity.
+ * Each harness supplies a target describing its application's local
+ * declarations.
  *
  * Beyond the sanitizers, the driver checks the mrp.h contracts it can see:
  * every sent MRPDU fits its buffer and is one the library's own parser
  * accepts (IEEE 802.1Q-2018 10.8.1.2), a port holding a refused PDU refuses
- * receive, results are documented error codes, and destroying the
- * application frees every allocation.
+ * receive and local declarations, results are documented error codes, and
+ * destroying the application frees every allocation.
  * Issue: kebag-logic/lwSRP#24.
  */
 #ifndef LWSRP_FUZZ_MRP_DRIVER_H

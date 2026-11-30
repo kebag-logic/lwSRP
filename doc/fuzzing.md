@@ -56,7 +56,7 @@ The [allocation port](../fuzz/fuzz_alloc.c) replaces the hosted one, counting al
 ## Build and seed
 
 Install [Clang](https://clang.llvm.org/) with its libFuzzer runtime, and [CMake](https://cmake.org/cmake/help/latest/).
-The [job script](../fuzz/run_job.sh) also needs [Bash](https://www.gnu.org/software/bash/), [GNU coreutils](https://www.gnu.org/software/coreutils/) and [findutils](https://www.gnu.org/software/findutils/).
+The [job script](../fuzz/run_job.sh) also needs [Bash](https://www.gnu.org/software/bash/), [GNU coreutils](https://www.gnu.org/software/coreutils/) and [GNU diffutils](https://www.gnu.org/software/diffutils/).
 It locks with [flock](https://man7.org/linux/man-pages/man1/flock.1.html) from util-linux.
 The [capture importer](../fuzz/import_pcap.py) needs [Python](https://docs.python.org/3/) 3.
 Set FUZZ_WORK to a writable scratch directory outside the checkout.
@@ -93,11 +93,12 @@ python3 fuzz/import_pcap.py --self-test
 The [job script](../fuzz/run_job.sh) runs one restartable job: one libFuzzer process for a seed and a time.
 Under a lock, each job rebuilds what changed and writes the generated seeds once per build of the seed generator.
 It then adds every seed of its harness that the shared corpus lacks or holds with other content.
-So a seed that the generator regenerated with new content replaces the corpus copy of the same name.
 So generated and imported seeds reach the corpus in either order, and concurrent jobs are safe.
+A seed that the generator regenerated with new content also replaces the corpus copy of the same name.
 A stopped job loses only its own time.
 Each run appends to its log under FUZZ_WORK/logs, so a restart keeps the earlier log.
-Each run names its artifacts SEED-START-PID-KIND-HASH, its own run name first, and classifies its exit by those alone.
+Each run names its artifacts SEED-START-PID-KIND-HASH: its seed, start time in Unix seconds and script process ID, then libFuzzer's kind and hash.
+It classifies its exit by those alone.
 A finding of another job on the same harness does not change it.
 The script refuses a FUZZ_WORK inside the checkout.
 
@@ -115,7 +116,10 @@ Replace the seed placeholder with a positive integer that no running job uses.
 | 2 | A usage error, including a FUZZ_WORK inside the checkout through any symlinked path. | Fix the command. |
 | 3 | A setup failure, or libFuzzer stopped without writing an input. | Read the job's standard error and log. |
 | 4 | Only a timeout, with a timeout input. | Triage it as below. |
-| 5 | A signal, such as a queue's SIGTERM, stopped libFuzzer without an input. | Restart the job if its time is still wanted. |
+| 5 | A SIGTERM or SIGINT to the script, its process group or libFuzzer stopped the job without an input. | Restart the job if its time is still wanted. |
+
+The script forwards a stop it receives to libFuzzer, so no libFuzzer outlives the job.
+Under [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), the command's own status is that tool's 124, and the job log still records the interruption.
 
 A slow-unit input is information, not a finding, and does not change the exit status.
 
