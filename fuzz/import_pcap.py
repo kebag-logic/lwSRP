@@ -14,11 +14,10 @@ Each distinct MRPDU is written as a receive record (fuzz_record.h) for its
 application's harness, and as an mrpdu seed (an application octet, then the
 PDU) whose name also names the application. An MRPDU longer than a record's
 65535 octets is cut, and the cut is reported once, with its length; repeats
-are found after the cut. A record that
-runs past the end of its file is reported, naming the file and the octet
-offset, and skipped. The PDUs keep their stream and address values, so keep
-imported seeds out of the repository. Exits 1, naming the file, for a file
-that is not a classic Ethernet pcap file.
+are found after the cut. A record that runs past the end of its file is
+reported, naming the file and the octet offset, and skipped. The PDUs keep
+their stream and address values, so keep imported seeds out of the repository.
+Exits 1, naming the file, for a file that is not a classic Ethernet pcap file.
 --self-test imports synthetic captures and checks every rule above: the name
 and content of every seed written, every report on standard error, and the
 exit status of a refusal.
@@ -97,7 +96,8 @@ def import_captures(out, captures):
     """Write the seeds of every capture; return how many MRPDUs were written.
 
     An MRPDU is cut to one record before repeats are found, so a repeated
-    record is skipped and the count is that of distinct seeds.
+    record is skipped and the count is that of distinct records, each written
+    as two seeds.
     """
     seen = set()
     written = 0
