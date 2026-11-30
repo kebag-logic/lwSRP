@@ -119,7 +119,9 @@ Replace the seed placeholder with a positive integer that no running job uses.
 | 4 | Only a timeout, with a timeout input. | Triage it as below. |
 | 5 | A SIGTERM or SIGINT to the script, its group or the running step stopped the job without an input, during setup or fuzzing. | Restart the job if its time is still wanted. |
 
-The script ends the running step's whole process group, so no build, seeding or libFuzzer outlives the job.
+The script ends the setup step's whole process group, or libFuzzer, so no build, seeding or libFuzzer outlives the job.
+A job started with SIGINT ignored, as a non-interactive shell starts its background jobs, ignores a SIGINT sent to the script alone.
+SIGTERM always stops it, and a SIGINT to the process group still stops libFuzzer.
 A stop that arrives after libFuzzer has ended does not change the status.
 Under [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), the command exits with timeout's own status 124, and the job log still records the interruption.
 
