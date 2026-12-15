@@ -62,3 +62,15 @@ Do not describe an empty suite as protocol coverage.
 Use one-line commit subjects without bodies or trailers.
 Submit through the [pull request list](https://github.com/kebag-logic/lwSRP/pulls).
 Maintainers review scope, evidence, and licence compatibility before merging.
+
+## Local CI (mandatory)
+
+No pull request is reviewed or merged without a signed local CI run at its current head.
+A new push needs a new signed run.
+lwSRP has no [GitHub workflow](https://docs.github.com/en/actions) yet.
+Until it has one, the run is the [test commands](doc/tester.md#run-the-suites) and the [documentation checks](doc/tools/README.md).
+The maintainers' signing tool signs a manifest of the head and each command's exit code.
+Record the head, the manifest's sha256, and the result in the pull request.
+Reviewers check that the signature verifies and that the manifest names the current head.
+Once a workflow exists, the run replays every workflow, job, and matrix leg with [act](https://github.com/nektos/act).
+Hosted [GitHub Actions](https://docs.github.com/en/actions) runs are then informational and never replace the signed local run.
