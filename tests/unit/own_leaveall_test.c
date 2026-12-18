@@ -547,7 +547,9 @@ static struct mrp_app *vlan_states(void)
     receive(a, 12, WIRE_JOIN_IN);
     receive(a, 12, WIRE_JOIN_IN);
     assert_that(mvrp_declare(a, 0, 12), is_equal_to(0));    /* QP */
-    receive(a, 13, WIRE_LV);                                /* LO */
+    receive(a, 13, WIRE_JOIN_IN);                           /* AO, IN */
+    receive(a, 13, WIRE_LV);                                /* LO, LV */
+    tick(60);                                               /* LO, MT */
     for (unsigned n = 0; n < ROWS; ++n) {
         struct appl_reg s = of_vlan(a, rows[n].vid);
         assert_that(mrp_appl_state_name(s.appl), is_equal_to_string(mrp_appl_state_name(rows[n].before)));

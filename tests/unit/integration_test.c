@@ -50,6 +50,10 @@ static size_t message(const struct mrp_app_ops *ops, uint8_t type,
     }
     pdu[header] = leaveall ? 0x20 : 0;
     pdu[header + 1] = leaveall ? 0 : 1;
+    if (msrp && type == MSRP_ATTR_TYPE_TALKER_FAILED) {
+        /* Another StreamID: a Talker of one type replaces the other (35.2.6). */
+        pdu[header + 2 + 7] = 1;
+    }
     if (!leaveall && subtype) {
         pdu[header + 2 + alen + 1] = 128; /* Listener Ready. */
     }

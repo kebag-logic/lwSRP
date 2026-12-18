@@ -393,8 +393,12 @@ Ensure(Boundaries, full_leaveall_reports_each_required_transition)
 Ensure(Boundaries, leaving_observer_is_retained_until_its_pending_transmission)
 {
     struct mrp_app *a = application(0, 1, false);
-    uint8_t pdu[] = {0,1,2,0,1,0,2,180,0,0,0,0}, tx[64];
+    uint8_t pdu[] = {0,1,2,0,1,0,2,36,0,0,0,0}, tx[64];
     assert_that(mrp_rx(a, 0, pdu, sizeof(pdu)), is_equal_to(0));
+    pdu[7] = 180;
+    assert_that(mrp_rx(a, 0, pdu, sizeof(pdu)), is_equal_to(0));
+    tick(MRP_LEAVE_TIME_CS + 1u);
+    assert_that(state(a, 0).reg, is_equal_to(MRP_REG_STATE_MT));
     assert_that(state(a, 0).appl, is_equal_to(MRP_APPL_STATE_LO));
     assert_that(mrp_reclaim(a, 0), is_equal_to(0));
     assert_that(mrp_transmit(a, 0, tx, sizeof(tx), accept, NULL), is_equal_to(1));
@@ -788,16 +792,31 @@ static size_t talker_pdu(uint8_t *pdu, unsigned type)
     }
     return len;
 }
-static void replacement_failures(bool lv)
+/* declared: port 0 also declares the old type, so the new type needs its own instance. */
+static void replacement_failures(bool lv, bool declared)
 {
+    /* The new instance on port 0 if it declares the old type (otherwise the
+     * new type takes that instance in place, 35.2.6), three Leave and three
+     * Join reservations, then two destination instances, whose failure
+     * keeps the MAP work: sweep every allocation. */
+    const unsigned failing = declared ? 7u : 6u;
+    const unsigned allocations = failing + 2u;
+    const unsigned before_leave = declared ? 4u : 3u;
     for (unsigned old_type = 1; old_type <= 2; ++old_type) {
-        for (unsigned fault = 0; fault <= 9; ++fault) {
+        for (unsigned fault = 0; fault <= allocations; ++fault) {
             struct mrp_app *base = stream_bridge();
             struct mrp_app_ops ops = *base->ops;
             ops.join_ind = ordered_join; ops.leave_ind = ordered_leave;
             mrp_app_destroy(base);
             struct mrp_app *a = mrp_app_create(&ops, 3);
             uint8_t pdu[64], tx[256];
+            if (declared) {
+                struct msrp_talker_failed value = {
+                    .talker = {.stream_id.bytes = {0,0,0,0,0,0,0,1}, .max_frame_size = 100},
+                    .failure_info = {0,0,0,0,0,0,0,0,1},
+                };
+                assert_that(mrp_mad_join(a, 0, (uint8_t)old_type, &value, false), is_equal_to(0));
+            }
             size_t len = talker_pdu(pdu, old_type);
             assert_that(mrp_rx(a, 0, pdu, len), is_equal_to(0));
             if (lv) {
@@ -810,29 +829,41 @@ static void replacement_failures(bool lv)
             indication_count = 0;
             unsigned next_type = 3u - old_type;
             len = talker_pdu(pdu, next_type);
-            /* New instance, three Leave reservations, three Join reservations,
-             * and two destination instances: sweep every allocation. */
+            size_t live = allocation_live();
             allocation_fail_after(fault);
             int r = mrp_rx(a, 0, pdu, len);
             assert_that(allocation_failures(), is_equal_to(fault ? 1 : 0));
             allocation_fail_after(0);
-            assert_that(r, is_equal_to(fault > 0 && fault <= 7 ? -SHLAN_ERROR_NO_MEMORY : 0));
-            if (fault > 0 && fault <= 4) {
+            assert_that(r, is_equal_to(fault > 0 && fault <= failing ? -SHLAN_ERROR_NO_MEMORY : 0));
+            if (fault > 0 && fault <= before_leave) {
                 assert_that(indication_count, is_equal_to(0));
             }
             if (r < 0) {
                 assert_that(mrp_rx(a, 0, pdu, len), is_equal_to(0));
             }
+            size_t withdrawn = 0;
             for (uint8_t p = 1; p < 3; ++p) {
                 assert_that(mrp_transmit(a, p, tx, sizeof(tx), accept, NULL), is_greater_than(-1));
                 assert_that(typed_state(a, p, (uint8_t)next_type, 1).count, is_equal_to(1));
+                /* MAP propagation withdraws the old type; it is no longer declared. */
+                struct status old = typed_state(a, p, (uint8_t)old_type, 1);
+                if (old.count) {
+                    ++withdrawn;
+                    assert_that(old.appl == MRP_APPL_STATE_VO || old.appl == MRP_APPL_STATE_LO, is_true);
+                }
             }
             tick(1);
             assert_that(indication_count, is_equal_to(2));
             assert_that(indication_order[0], is_equal_to(10u + old_type));
             assert_that(indication_order[1], is_equal_to(next_type));
-            assert_that(typed_state(a, 0, (uint8_t)old_type, 1).reg, is_equal_to(MRP_REG_STATE_MT));
+            if (declared) {
+                assert_that(typed_state(a, 0, (uint8_t)old_type, 1).reg, is_equal_to(MRP_REG_STATE_MT));
+            } else {
+                assert_that(typed_state(a, 0, (uint8_t)old_type, 1).count, is_equal_to(0));
+            }
             assert_that(typed_state(a, 0, (uint8_t)next_type, 1).reg, is_equal_to(MRP_REG_STATE_IN));
+            /* Two destination instances are added; reclaimed old ones are gone. */
+            assert_that(allocation_live(), is_equal_to(live + (declared ? 1u : 0u) + withdrawn));
             mrp_app_destroy(a);
             assert_that(allocation_live(), is_equal_to(0));
         }
@@ -840,11 +871,83 @@ static void replacement_failures(bool lv)
 }
 Ensure(Boundaries, replacement_allocation_failures_keep_leave_before_join)
 {
-    replacement_failures(false);
+    replacement_failures(false, false);
 }
 Ensure(Boundaries, replacement_from_lv_keeps_leave_before_join_at_every_allocation)
 {
-    replacement_failures(true);
+    replacement_failures(true, false);
+}
+Ensure(Boundaries, declared_replacement_allocation_failures_keep_leave_before_join)
+{
+    replacement_failures(false, true);
+}
+Ensure(Boundaries, declared_replacement_from_lv_keeps_leave_before_join_at_every_allocation)
+{
+    replacement_failures(true, true);
+}
+/* One Talker Message with StreamID ...01, one New or JoinIn vector. */
+static size_t replay_talker(uint8_t *pdu, uint8_t type, unsigned event)
+{
+    uint8_t alen = type == MSRP_ATTR_TYPE_TALKER_ADV ? 25 : 34;
+    memset(pdu, 0, 64);
+    pdu[1] = type; pdu[2] = alen; pdu[4] = (uint8_t)(2 + alen + 1 + 2);
+    pdu[6] = 1;
+    pdu[7 + 7] = 1;
+    if (type == MSRP_ATTR_TYPE_TALKER_FAILED) {
+        pdu[7 + alen - 1] = 1;
+    }
+    pdu[7 + alen] = (uint8_t)(36u * event);
+    return 7u + alen + 1u + 2u + 2u;
+}
+static unsigned replay_failed_appl;
+static bool replay_failed_seen;
+static void replay_visit(void *ctx, const struct mrp_attr_status *st)
+{
+    (void)ctx;
+    if (st->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED) {
+        replay_failed_seen = true;
+        replay_failed_appl = st->appl;
+    }
+}
+/*
+ * Port 1's Talker Failed cannot be declared on port 0 for lack of memory, so
+ * the MAP work waits. Port 0's own talker then changes to Failed: the leave of
+ * its Advertise replays that work, and the declaration must survive the change.
+ */
+Ensure(Boundaries, replayed_declaration_survives_the_type_change_that_replays_it)
+{
+    struct msrp_ctx ctx = {0};
+    uint8_t adv[64], failed[64];
+    size_t adv_len = replay_talker(adv, MSRP_ATTR_TYPE_TALKER_ADV, 1);
+    size_t failed_len = replay_talker(failed, MSRP_ATTR_TYPE_TALKER_FAILED, 1);
+    unsigned fault = 0;
+    for (unsigned f = 1; f < 16u && fault == 0; ++f) {
+        struct mrp_app *b = msrp_app_create(2, &ctx);
+        assert_that(mrp_rx(b, 0, adv, adv_len), is_equal_to(0));
+        allocation_fail_after(f);
+        int r = mrp_rx(b, 1, failed, failed_len);
+        unsigned failures = allocation_failures();
+        allocation_fail_after(0);
+        if (r == 0 && failures == 1u && mrp_attr_visit(b, 0, NULL, NULL) == 1) {
+            fault = f;
+        }
+        msrp_app_destroy(b);
+    }
+    assert_that(fault, is_not_equal_to(0));
+    struct mrp_app *a = msrp_app_create(2, &ctx);
+    assert_that(mrp_rx(a, 0, adv, adv_len), is_equal_to(0));
+    allocation_fail_after(fault);
+    assert_that(mrp_rx(a, 1, failed, failed_len), is_equal_to(0));
+    allocation_fail_after(0);
+    assert_that(mrp_rx(a, 0, failed, failed_len), is_equal_to(0));
+    replay_failed_seen = false;
+    mrp_attr_visit(a, 0, replay_visit, NULL);
+    assert_that(replay_failed_seen, is_true);
+    assert_that(replay_failed_appl, is_not_equal_to(MRP_APPL_STATE_VO));
+    assert_that(replay_failed_appl, is_not_equal_to(MRP_APPL_STATE_AO));
+    assert_that(replay_failed_appl, is_not_equal_to(MRP_APPL_STATE_QO));
+    assert_that(replay_failed_appl, is_not_equal_to(MRP_APPL_STATE_LO));
+    msrp_app_destroy(a);
 }
 static struct mrp_app *ordered_bridge(void)
 {
@@ -1315,6 +1418,9 @@ TestSuite *boundaries_suite(void)
     add_test_with_context(s, Boundaries, flush_allocation_failures_retry_withdrawal_on_the_next_tick);
     add_test_with_context(s, Boundaries, replacement_allocation_failures_keep_leave_before_join);
     add_test_with_context(s, Boundaries, replacement_from_lv_keeps_leave_before_join_at_every_allocation);
+    add_test_with_context(s, Boundaries, declared_replacement_allocation_failures_keep_leave_before_join);
+    add_test_with_context(s, Boundaries, declared_replacement_from_lv_keeps_leave_before_join_at_every_allocation);
+    add_test_with_context(s, Boundaries, replayed_declaration_survives_the_type_change_that_replays_it);
     add_test_with_context(s, Boundaries, reservation_failure_stops_later_receive_messages);
     add_test_with_context(s, Boundaries, propagation_obeys_talker_and_listener_policy_masks);
     add_test_with_context(s, Boundaries, applications_without_policy_do_not_reserve_propagation);
