@@ -172,6 +172,8 @@ struct mrp_attr_inst {
     _Alignas(max_align_t) uint8_t flush_value[48];
     bool                 tx_selected;
     bool                 tx_deferred;
+    /* The port's receive count when a received declaration last reached this instance. */
+    uint16_t             rx_pdu;
     enum tx_msg          pending_tx;   /* message scheduled for next tx */
     struct mrp_attr_inst *next;
 #if LWSRP_ATTR_BUCKETS
@@ -212,6 +214,8 @@ struct mrp_port_state {
     bool in_send;
     bool periodic_owed;
     bool prepared_la;
+    /* Counts received PDUs, never 0, so an instance can tell what this PDU declared. */
+    uint16_t rx_pdu;
     uint8_t *prepared_pdu;
     size_t prepared_len;
     struct mrp_map_work *map_head;
@@ -688,6 +692,47 @@ static struct mrp_attr_inst *get_or_create_attr(struct mrp_app *app,
     return a;
 }
 
+/* The port's instance of another type that the value replaces (attr_replaces, 35.2.6). */
+static struct mrp_attr_inst *find_replaced(struct mrp_port_state *ps, const struct mrp_app_ops *ops,
+                                           uint8_t type, const void *val)
+{
+    if (!ops->attr_replaces) {
+        return NULL;
+    }
+#if LWSRP_ATTR_KEY
+    const uint8_t key = key_of(ops, type, val);
+#endif
+#if !LWSRP_ATTR_BUCKETS
+    for (struct mrp_attr_inst *a = ps->attrs; a; a = a->next) {
+#else
+    for (struct mrp_attr_inst *a = *bucket_of(ps, key); a; a = a->key_next) {
+#endif
+#if LWSRP_ATTR_KEY
+        if (a->key == key && ops->attr_replaces(a->attr_type, a->attr_val, type, val)) {
+#else
+        if (ops->attr_replaces(a->attr_type, a->attr_val, type, val)) {
+#endif
+            return a;
+        }
+    }
+    return NULL;
+}
+
+/* The instance becomes the replacing value. Replacement pairs share a key (mrp.h attr_key). */
+static void attr_retype(const struct mrp_app_ops *ops, struct mrp_attr_inst *a,
+                        uint8_t type, const void *val)
+{
+    a->attr_type = type;
+    memset(a->attr_val, 0, sizeof(a->attr_val));
+    memcpy(a->attr_val, val, attr_store_len(ops, type));
+}
+
+static bool appl_declares(enum mrp_appl_state s)
+{
+    return s != MRP_APPL_STATE_VO && s != MRP_APPL_STATE_AO &&
+           s != MRP_APPL_STATE_QO && s != MRP_APPL_STATE_LO;
+}
+
 /* Apply one Applicant SM event to an attribute instance. */
 static void appl_event(struct mrp_attr_inst *ai, enum mrp_event ev, bool p2p)
 {
@@ -779,6 +824,9 @@ static void map_publish(struct mrp_app *app, uint8_t src_port, uint8_t type,
     }
 }
 
+static int mad_join(struct mrp_app *app, uint8_t port_id, uint8_t attr_type,
+                    const void *attr_val, bool is_new, bool replace);
+
 static void map_replay(struct mrp_app *app, uint8_t port_id)
 {
     struct mrp_port_state *ps = &priv_of(app)->ports[port_id];
@@ -787,7 +835,7 @@ static void map_replay(struct mrp_app *app, uint8_t port_id)
     }
     while (ps->map_head) {
         struct mrp_map_work *work = ps->map_head;
-        int r = work->join ? mrp_mad_join(app, port_id, work->attr_type, work->value, false) :
+        int r = work->join ? mad_join(app, port_id, work->attr_type, work->value, false, false) :
                             mrp_mad_leave(app, port_id, work->attr_type, work->value);
         if (r < 0) {
             return; /* Retain work if destination allocation is exhausted. */
@@ -1149,8 +1197,64 @@ void mrp_app_destroy(struct mrp_app *app)
     shlan_free(app);
 }
 
-int mrp_mad_join(struct mrp_app *app, uint8_t port_id,
-                 uint8_t attr_type, const void *attr_val, bool is_new)
+/* 35.2.6: a replaced registration takes rLv! and then its leave timer's expiry. */
+static int replace_leave(struct mrp_app *app, struct mrp_port_state *ps,
+                         struct mrp_attr_inst *old, uint8_t port_id)
+{
+    int r = deliver_event_changed(app, ps, old, MRP_EVENT_RLV, port_id, false);
+#if LWSRP_RAPID_REPLACE
+    if (r >= 0 && old->reg != MRP_REG_STATE_MT) {
+#else
+    if (r >= 0) {
+#endif
+        r = deliver_event_changed(app, ps, old, MRP_EVENT_LEAVETIMER, port_id, false);
+    }
+    return r;
+}
+
+/* Callback context passed into mrpdu_parse() */
+struct rx_ctx {
+    struct mrp_app        *app;
+    struct mrp_port_state *ps;
+    uint8_t                port_id;
+    int                    error;
+};
+
+/*
+ * 35.2.6 for a registration the bridge does not declare on this port: the
+ * old registration leaves and its instance takes the new value, so a change
+ * of type needs no second instance. *ai stays NULL where no such instance exists.
+ */
+static int rx_retype_replaced(struct rx_ctx *rc, uint8_t type, const void *val,
+                              struct mrp_attr_inst **ai)
+{
+    struct mrp_attr_inst *old = find_replaced(rc->ps, rc->app->ops, type, val);
+    if (!old || old->flush_pending || appl_declares(old->appl)) {
+        return 0;
+    }
+    if (old->reg != MRP_REG_STATE_MT) {
+        int r = replace_leave(rc->app, rc->ps, old, rc->port_id);
+        if (r < 0) {
+            return r;
+        }
+        /* The leave can replay retained MAP work: it may declare either value here. */
+        if (appl_declares(old->appl) || find_attr(rc->ps, rc->app->ops, type, val)) {
+            return 0;
+        }
+    }
+    attr_retype(rc->app->ops, old, type, val);
+    old->appl = MRP_APPL_STATE_VO;
+    old->pending_tx = TX_MSG_NONE;
+    *ai = old;
+    return 0;
+}
+
+/*
+ * A host Join replaces the port's declaration of another type (35.2.6). MAP
+ * propagation does not: each type follows its own registrations elsewhere.
+ */
+static int mad_join(struct mrp_app *app, uint8_t port_id, uint8_t attr_type,
+                    const void *attr_val, bool is_new, bool replace)
 {
     if (!app || port_id >= priv_of(app)->n_ports || (priv_of(app)->ports[port_id].in_send || priv_of(app)->ports[port_id].prepared_pdu)) {
         return -SHLAN_ERROR_INVALID;
@@ -1158,14 +1262,35 @@ int mrp_mad_join(struct mrp_app *app, uint8_t port_id,
 
     struct mrp_priv       *priv = priv_of(app);
     struct mrp_port_state *ps   = &priv->ports[port_id];
+    struct mrp_attr_inst  *old  = NULL;
+    if (replace && !find_attr(ps, app->ops, attr_type, attr_val)) {
+        old = find_replaced(ps, app->ops, attr_type, attr_val);
+    }
+    if (old && old->reg == MRP_REG_STATE_MT) {
+        /* 35.2.6: the declaration changes its type in place, with no Leave of
+         * the old type. Its Applicant restarts, so the new type is sent. */
+        attr_retype(app->ops, old, attr_type, attr_val);
+        old->appl = MRP_APPL_STATE_VO;
+        old = NULL;
+    }
     struct mrp_attr_inst  *ai   = get_or_create_attr(app, ps, port_id, attr_type, attr_val);
     if (!ai) {
         return -SHLAN_ERROR_NO_MEMORY;
+    }
+    if (old) {
+        /* The old type stays registered here, so only its declaration ends. */
+        deliver_event(app, ps, old, MRP_EVENT_LV, port_id);
     }
 
     deliver_event(app, ps, ai, is_new ? MRP_EVENT_NEW : MRP_EVENT_JOIN, port_id);
     ps->tx_pending = true;
     return 0;
+}
+
+int mrp_mad_join(struct mrp_app *app, uint8_t port_id,
+                 uint8_t attr_type, const void *attr_val, bool is_new)
+{
+    return mad_join(app, port_id, attr_type, attr_val, is_new, true);
 }
 
 int mrp_mad_leave(struct mrp_app *app, uint8_t port_id,
@@ -1185,13 +1310,17 @@ int mrp_mad_leave(struct mrp_app *app, uint8_t port_id,
     return 0;
 }
 
-/* Callback context passed into mrpdu_parse() */
-struct rx_ctx {
-    struct mrp_app        *app;
-    struct mrp_port_state *ps;
-    uint8_t                port_id;
-    int                    error;
-};
+/*
+ * 35.2.6 NOTE: when one PDU declares both Talker types for a StreamID, Talker
+ * Failed takes precedence. Generally, of two values that replace each other
+ * in one PDU, the higher attribute type stands, whatever the Message order.
+ */
+static bool rx_superseded(const struct rx_ctx *rc, uint8_t type, const void *val)
+{
+    const struct mrp_attr_inst *a = find_replaced(rc->ps, rc->app->ops, type, val);
+    return a && a->rx_pdu == rc->ps->rx_pdu && a->attr_type > type &&
+           a->reg != MRP_REG_STATE_MT;
+}
 
 static void rx_on_attr(void *raw_ctx, uint8_t attr_type,
                        enum mrp_attr_event attr_event, const void *attr_val)
@@ -1230,19 +1359,35 @@ static void rx_on_attr(void *raw_ctx, uint8_t attr_type,
     }
     bool declares = attr_event == MRP_ATTR_EVENT_NEW || attr_event == MRP_ATTR_EVENT_JOININ ||
                     attr_event == MRP_ATTR_EVENT_JOINMT;
-    struct mrp_attr_inst *ai = previous && !declares ? previous :
-        get_or_create_attr(rc->app, rc->ps, rc->port_id, attr_type, attr_val);
+    if (!previous && !declares) {
+        /* Table 10-3 note 11: no state and no message for a value never declared or registered. */
+        return;
+    }
+    if (declares && rx_superseded(rc, attr_type, attr_val)) {
+        return;
+    }
+    struct mrp_attr_inst *ai = previous;
+    if (!previous) {
+        int r = rx_retype_replaced(rc, attr_type, attr_val, &ai);
+        if (r < 0) {
+            rc->error = r;
+            return;
+        }
+    }
+    if (!ai || declares) {
+        ai = get_or_create_attr(rc->app, rc->ps, rc->port_id, attr_type, attr_val);
+    }
     if (!ai) {
         rc->error = -SHLAN_ERROR_NO_MEMORY;
         return;
     }
 
-    /* 35.2.6 changes a registration atomically in event order. Allocate the
-     * new instance first, so exhaustion cannot discard the old reservation.
-     * New conflicts are left to the application's declared precedence rule.
+    /* 35.2.6 changes a registration atomically in event order, for New too.
+     * A replaced registration the bridge does not declare changed its type in
+     * place above. Otherwise the new instance is allocated first, so
+     * exhaustion cannot discard the old reservation.
      */
-    if ((attr_event == MRP_ATTR_EVENT_JOININ || attr_event == MRP_ATTR_EVENT_JOINMT) &&
-        rc->app->ops->attr_replaces) {
+    if (declares && rc->app->ops->attr_replaces) {
 #if !LWSRP_ATTR_BUCKETS
         for (struct mrp_attr_inst *old = rc->ps->attrs; old; old = old->next) {
 #else
@@ -1254,16 +1399,7 @@ static void rx_on_attr(void *raw_ctx, uint8_t attr_type,
             if (old != ai && old->reg != MRP_REG_STATE_MT &&
 #endif
                 rc->app->ops->attr_replaces(old->attr_type,old->attr_val,attr_type,attr_val)) {
-                int r = deliver_event_changed(rc->app, rc->ps, old,
-                                               MRP_EVENT_RLV, rc->port_id, false);
-#if LWSRP_RAPID_REPLACE
-                if (r >= 0 && old->reg != MRP_REG_STATE_MT) {
-#else
-                if (r >= 0) {
-#endif
-                    r = deliver_event_changed(rc->app, rc->ps, old,
-                                              MRP_EVENT_LEAVETIMER, rc->port_id, false);
-                }
+                int r = replace_leave(rc->app, rc->ps, old, rc->port_id);
                 if (r < 0) {
                     if (previous) {
                         memcpy(ai->attr_val, previous_value, RX_KEPT);
@@ -1290,6 +1426,9 @@ static void rx_on_attr(void *raw_ctx, uint8_t attr_type,
     if (r < 0 && previous) {
         memcpy(ai->attr_val, previous_value, RX_KEPT);
     }
+    if (r >= 0 && declares) {
+        ai->rx_pdu = rc->ps->rx_pdu;
+    }
 #undef RX_KEPT
 }
 
@@ -1315,6 +1454,10 @@ int mrp_rx(struct mrp_app *app, uint8_t port_id,
     struct mrp_port_state *ps   = &priv->ports[port_id];
 
     priv->map_error = 0;
+    ps->rx_pdu = (uint16_t)(ps->rx_pdu + 1u);
+    if (ps->rx_pdu == 0u) {
+        ps->rx_pdu = 1u;
+    }
     struct rx_ctx ctx = { .app = app, .ps = ps, .port_id = port_id };
     int r = mrpdu_parse(pdu, pdu_len, app->ops,
                         rx_on_attr, rx_on_leaveall, &ctx);

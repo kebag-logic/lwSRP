@@ -3,6 +3,21 @@
 
 ## Unreleased
 
+### Talker type changes in place
+
+A received New now replaces an opposite Talker registration, as JoinIn and JoinMt do.
+This follows [IEEE 802.1Q-2018, clause 35.2.6](https://standards.ieee.org/ieee/802.1Q/6844/).
+Where the port does not declare the old type, the [MAD](src/core/mrp_mad.c) reuses its instance for the new type.
+A host Join of the other Talker type changes an unregistered declaration in place, with no Leave of the old type.
+The declaration's Applicant restarts, so the new type goes out at the next transmission.
+A change of type then needs no second instance on the receiving port or on the host's declaring ports.
+MAP propagation keeps one declaration per type, so a remaining talker of the other type stays declared.
+When one PDU carries both Talker types for a StreamID, Talker Failed stands in either Message order.
+Received Leave, In and Mt create no state for a value the port neither declares nor registers.
+This follows note 11 of [IEEE 802.1Q-2018, Table 10-3](https://standards.ieee.org/ieee/802.1Q/6844/).
+The [receive tests](tests/unit/receive_test.c) and [boundary tests](tests/unit/review_test.c) cover both rules.
+The [reversal runner](tests/check_reversals.py) plants a regression of each new path.
+
 ### Receive-path fuzz harnesses
 
 [Pull request 23](https://github.com/kebag-logic/lwSRP/pull/23) adds libFuzzer harnesses for [issue 24](https://github.com/kebag-logic/lwSRP/issues/24).
