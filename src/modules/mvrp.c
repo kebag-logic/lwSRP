@@ -68,7 +68,7 @@ static int mvrp_decode_attr(uint8_t attr_type, uint32_t offset,
     }
 
     uint16_t vid = (uint16_t)(((uint16_t)buf[0] << 8) | buf[1]);
-    if (vid < MVRP_VID_MIN || vid > MVRP_VID_MAX || offset > MVRP_VID_MAX - vid) {
+    if (vid > MVRP_VID_MAX || offset > MVRP_VID_MAX - vid) {
         return -SHLAN_ERROR_RANGE;
     }
     vid = (uint16_t)(vid + offset);
@@ -77,6 +77,20 @@ static int mvrp_decode_attr(uint8_t attr_type, uint32_t offset,
     out[0] = (uint8_t)(vid >> 8);
     out[1] = (uint8_t)(vid & 0xFF);
     return MVRP_ATTR_LEN_VID;
+}
+
+/* §11.2.3.1.7: 0 is the PVID of the receiving port. */
+static void mvrp_rx_value(struct mrp_app *app, uint8_t port_id, uint8_t attr_type,
+                          void *attr_val)
+{
+    struct mvrp_ctx *ctx = (struct mvrp_ctx *)app->ops->ctx;
+    uint8_t *v = (uint8_t *)attr_val;
+    (void)attr_type;
+    if ((v[0] | v[1]) == 0u) {
+        uint16_t vid = ctx->port_vid ? ctx->port_vid(ctx, port_id) : 1u;
+        v[0] = (uint8_t)(vid >> 8);
+        v[1] = (uint8_t)(vid & 0xFF);
+    }
 }
 
 static uint8_t mvrp_attr_len(uint8_t attr_type)
@@ -108,6 +122,7 @@ static const struct mrp_app_ops mvrp_ops_tmpl = {
     .decode_attr   = mvrp_decode_attr,
     .attr_len      = mvrp_attr_len,
     .attr_cmp      = mvrp_attr_cmp,
+    .rx_value      = mvrp_rx_value,
 #if LWSRP_ATTR_KEY
     .attr_key      = mvrp_attr_key,
 #endif

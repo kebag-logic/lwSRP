@@ -251,6 +251,13 @@ struct mrp_app_ops {
      */
     uint8_t (*attr_mem_len)(uint8_t attr_type);
 
+    /*
+     * Optional (may be NULL): replace a received value by the one it means on
+     * this port, before the receive filter and any state see it.
+     */
+    void    (*rx_value)(struct mrp_app *app, uint8_t port_id, uint8_t attr_type,
+                        void *attr_val);
+
     uint16_t ethertype;      /* §10.5 Table 10-2 */
     uint8_t  proto_version;  /* §10.8.2.1        */
     uint8_t  group_addr[6];  /* §10.5 Table 10-1 */

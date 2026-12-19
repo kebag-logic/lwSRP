@@ -1330,6 +1330,10 @@ static void rx_on_attr(void *raw_ctx, uint8_t attr_type,
     if (rc->error || priv->map_error) {
         return;
     }
+    if (rc->app->ops->rx_value) {
+        /* The parser's own buffer, filled again for each value. */
+        rc->app->ops->rx_value(rc->app, rc->port_id, attr_type, (void *)(uintptr_t)attr_val);
+    }
     if (priv->filter && !priv->filter(priv->filter_ctx,rc->port_id,attr_type,attr_val)) {
         return;
     }

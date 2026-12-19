@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+### MVRP value 0
+
+A received VID 0 now registers the PVID of the receiving port, which the new `port_vid` callback of [mvrp_ctx](src/include/shish_lan/mvrp.h) gives.
+This follows [IEEE 802.1Q-2018, clause 11.2.3.1.7](https://standards.ieee.org/ieee/802.1Q/6844/).
+Before, a message with it was malformed.
+Covered by the [receive tests](tests/unit/receive_test.c).
+
 ### Talker type changes in place
 
 A received New now replaces an opposite Talker registration, as JoinIn and JoinMt do.

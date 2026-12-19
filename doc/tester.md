@@ -26,7 +26,7 @@ behave --dry-run
 | Check | Current result | Meaning |
 | --- | --- | --- |
 | Configure and build | Exit 0. | The host library and required unit target compile. |
-| Default unit target | Exit 0; 124 tests and 28830 assertions. | The [runner](../tests/unit/main.c) executes eleven suites. |
+| Default unit target | Exit 0; 126 tests and 28842 assertions. | The [runner](../tests/unit/main.c) executes eleven suites. |
 | Scenario execution | Exit 0; three scenarios and ten steps pass. | The [setup hook](../tests/features/environment.py) loads the [test bindings](../tests/features/switch_bindings.c) and reads the simulated port flags. |
 | Scenario dry run | Validates step matching only. | It does not execute setup or verify behavior. |
 

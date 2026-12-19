@@ -47,6 +47,12 @@ struct mvrp_ctx {
      */
     void (*on_vlan_deregistered)(struct mvrp_ctx *ctx, uint8_t port_id,
                                  uint16_t vid);
+
+    /*
+     * Optional (may be NULL: 1): the PVID of a port, 1 through 4094. A received
+     * VID 0 means this VLAN (§11.2.3.1.7). Must not re-enter MRP.
+     */
+    uint16_t (*port_vid)(struct mvrp_ctx *ctx, uint8_t port_id);
 };
 
 /*
