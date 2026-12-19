@@ -260,6 +260,49 @@ Ensure(Receive, leave_for_an_unknown_vlan_creates_no_state_and_sends_nothing)
     assert_that(sent_pdus, is_equal_to(0));
     mvrp_app_destroy(a);
 }
+static uint16_t registered_vids[2][4];
+static unsigned registered_count[2];
+static void vlan_registered(struct mvrp_ctx *ctx, uint8_t port, uint16_t vid, bool is_new)
+{
+    (void)ctx; (void)is_new;
+    registered_vids[port][registered_count[port]++ & 3u] = vid;
+}
+static uint16_t port_vid(struct mvrp_ctx *ctx, uint8_t port)
+{
+    (void)ctx;
+    return port == 0 ? 1 : 300;
+}
+/* 11.2.3.1.7: a received 0 is the PVID of the port, and 0 to 4094 are valid. */
+Ensure(Receive, vid_0_registers_the_pvid_of_the_port)
+{
+    struct mvrp_ctx ctx = {.on_vlan_registered = vlan_registered, .port_vid = port_vid};
+    struct mrp_app *a = mvrp_app_create(2, &ctx);
+    /* Three values from 0, all JoinIn. */
+    uint8_t pdu[] = {0,1,2,0,3,0,0,43,0,0,0,0};
+    memset(registered_count, 0, sizeof(registered_count));
+    assert_that(mrp_rx(a, 1, pdu, sizeof(pdu)), is_equal_to(0));
+    assert_that(registered_count[1], is_equal_to(3));
+    assert_that(registered_vids[1][0], is_equal_to(300));
+    assert_that(registered_vids[1][1], is_equal_to(1));
+    assert_that(registered_vids[1][2], is_equal_to(2));
+    /* On port 0 the values 0 and 1 are the same VLAN. */
+    assert_that(mrp_rx(a, 0, pdu, sizeof(pdu)), is_equal_to(0));
+    assert_that(registered_count[0], is_equal_to(2));
+    assert_that(registered_vids[0][0], is_equal_to(1));
+    assert_that(registered_vids[0][1], is_equal_to(2));
+    mvrp_app_destroy(a);
+}
+Ensure(Receive, vid_0_is_vlan_1_without_a_pvid_callback)
+{
+    struct mvrp_ctx ctx = {.on_vlan_registered = vlan_registered};
+    struct mrp_app *a = mvrp_app_create(1, &ctx);
+    uint8_t pdu[] = {0,1,2,0,1,0,0,36,0,0,0,0};
+    memset(registered_count, 0, sizeof(registered_count));
+    assert_that(mrp_rx(a, 0, pdu, sizeof(pdu)), is_equal_to(0));
+    assert_that(registered_count[0], is_equal_to(1));
+    assert_that(registered_vids[0][0], is_equal_to(1));
+    mvrp_app_destroy(a);
+}
 Ensure(Receive, every_declaring_event_changes_the_talker_type_in_place)
 {
     static const unsigned events[] = {0, 1, 3};
@@ -441,6 +484,8 @@ TestSuite *receive_suite(void)
     add_test_with_context(s, Receive, talker_join_replaces_the_other_type_on_the_same_port);
     add_test_with_context(s, Receive, leave_in_and_mt_for_unknown_talkers_create_no_state_and_send_nothing);
     add_test_with_context(s, Receive, leave_for_an_unknown_vlan_creates_no_state_and_sends_nothing);
+    add_test_with_context(s, Receive, vid_0_registers_the_pvid_of_the_port);
+    add_test_with_context(s, Receive, vid_0_is_vlan_1_without_a_pvid_callback);
     add_test_with_context(s, Receive, every_declaring_event_changes_the_talker_type_in_place);
     add_test_with_context(s, Receive, both_talker_types_in_one_pdu_leave_talker_failed);
     add_test_with_context(s, Receive, a_declared_talker_changes_its_type_in_place_without_a_leave);
