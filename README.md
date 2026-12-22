@@ -58,6 +58,11 @@ An [optional Milan setting](doc/integrator.md#milan-received-leave) enables imme
 
 See the [contribution guide](CONTRIBUTING.md) before submitting changes.
 
+## Development
+
+AI tools were used to help review and improve this project.
+Architecture decisions, verification and testing are done by the maintainers.
+
 ## Licence
 
 lwSRP is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 kebag-logic. See [NOTICE](NOTICE). Individuals and companies may contribute under the same licence.
