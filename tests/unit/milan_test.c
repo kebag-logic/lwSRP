@@ -231,11 +231,15 @@ Ensure(Milan, received_leaveall_keeps_the_ieee_deadline)
     }
 }
 
-/* 35.2.6: the replaced registration leaves once, whether it was in IN or in LV. */
+/*
+ * 35.2.6: the replaced registration leaves once, whether it was in IN or in LV.
+ * With the option rLv! alone ends it; without, its leave timer's event follows.
+ */
 Ensure(Milan, replaced_registration_leaves_once)
 {
-    for (unsigned leaving = 0; leaving <= 1; ++leaving) {
-        struct mrp_app *app = stream_app(true);
+    for (unsigned variant = 0; variant < 4; ++variant) {
+        bool leaving = (variant & 1u) != 0;
+        struct mrp_app *app = stream_app((variant & 2u) != 0);
         register_stream(app, MSRP_ATTR_TYPE_TALKER_ADV);
         if (leaving) {
             receive_stream(app, MSRP_ATTR_TYPE_TALKER_ADV, MRP_ATTR_EVENT_MT, true);
