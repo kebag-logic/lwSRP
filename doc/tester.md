@@ -26,7 +26,7 @@ behave --dry-run
 | Check | Current result | Meaning |
 | --- | --- | --- |
 | Configure and build | Exit 0. | The host library and required unit target compile. |
-| Default unit target | Exit 0; 126 tests and 28842 assertions. | The [runner](../tests/unit/main.c) executes eleven suites. |
+| Default unit target | Exit 0; 130 tests and 29177 assertions. | The [runner](../tests/unit/main.c) executes eleven suites. |
 | Scenario execution | Exit 0; three scenarios and ten steps pass. | The [setup hook](../tests/features/environment.py) loads the [test bindings](../tests/features/switch_bindings.c) and reads the simulated port flags. |
 | Scenario dry run | Validates step matching only. | It does not execute setup or verify behavior. |
 
@@ -80,16 +80,17 @@ ctest --test-dir "$LWSRP_MILAN_BUILD" --output-on-failure
 SHLAN_LIBRARY="$LWSRP_MILAN_BUILD/libshlan.so" behave
 ~~~
 
-The enabled build passes 112 tests with 27336 assertions.
+The enabled build passes 130 tests with 29165 assertions.
 It also passes three scenarios and ten steps.
 The [profile suite](../tests/unit/milan_test.c) checks both application options in each build.
 It checks the actual constructor against the build selection.
 Different constructor paths account for the assertion-count difference.
 Talker and Listener indications must arrive before the receive call returns, without a timer tick.
 Repeated withdrawals produce no duplicate indication.
-A withdrawal after LeaveAll preserves the deadline, checked one centisecond before expiry and at expiry.
+A Leave after a received LeaveAll, a transmitted LeaveAll or Re-declare! must also be immediate and stop the timer.
+Without a Leave, those three keep the deadline, checked one centisecond before expiry and at expiry.
+A registration replaced in LV must give one Leave.
 The suite also pins default VLAN and MAC aging and local withdrawal behavior.
-Re-declare and transmitted LeaveAll retain their timed transitions when rapid withdrawal is enabled.
 
 ## Check the own LeaveAll
 
@@ -206,7 +207,7 @@ cmake --build "$SCALE_BUILD" --parallel 2
 ctest --test-dir "$SCALE_BUILD" --output-on-failure
 ~~~
 
-That build also registers the key suite: 114 tests with 27376 assertions, and 27364 with the Milan setting.
+That build also registers the key suite: 132 tests with 29205 assertions, and 29193 with the Milan setting.
 
 The [timer driver](../tests/differential/timer_trace.c) registers, arms, disarms, removes, and ticks 48 timers at random.
 Its callbacks arm, disarm, and register other timers and themselves, as the MRP callbacks do.
@@ -236,8 +237,8 @@ cmake --build "$END_STATION_BUILD" --parallel 2
 ctest --test-dir "$END_STATION_BUILD" --output-on-failure
 ~~~
 
-It passes 114 tests with 27376 assertions, and 27364 with the Milan setting.
-Without the scale options, and with each switch alone, it passes 112 tests with 27348 assertions, and 27336 with the Milan setting.
+It passes 132 tests with 29205 assertions, and 29193 with the Milan setting.
+Without the scale options, and with each switch alone, it passes 130 tests with 29177 assertions, and 29165 with the Milan setting.
 The [end-station suite](../tests/unit/end_station_test.c) there holds the one-port difference that the differential excuses.
 The [planted reversals](#planted-reversals) run with --end-station ON against this build.
 
@@ -321,7 +322,7 @@ flowchart LR
 | Propagation policy | [Boundary tests](../tests/unit/review_test.c) pin selected destinations, excluded source ports, Listener routing, receive stopping, and allocation-free operation without policy. | Future spanning-tree role filtering. |
 | MRP state | [Transmit tests](../tests/unit/transmit_test.c) cover declaration ladders, refusal, retry, segmentation, withdrawal, and redeclaration. | Exhaustive table paths. |
 | Timers | [Lifecycle tests](../tests/unit/timer_test.c) and [integration tests](../tests/unit/integration_test.c) cover removal, recreation, aging, periodic timing, and LeaveAll draws. The [differential check](../tests/check_differential.py) holds the optional wheel to the list walk. | Target scheduling and long-duration drift. |
-| Profile withdrawal | [Profile tests](../tests/unit/milan_test.c) cover immediate stream withdrawal, unchanged VLAN/MAC timing, and preserved LV deadlines. | Target callback timing and network interoperability. |
+| Profile withdrawal | [Profile tests](../tests/unit/milan_test.c) cover immediate stream withdrawal, unchanged VLAN/MAC timing, and LV deadlines without a Leave. | Target callback timing and network interoperability. |
 | Hardware and network | No adapter or interoperability suite. | Target timing, frame ownership, and packet captures. |
 
 The [simulation adapter](../src/modules/sim_adapter.c) changes no flag on disconnection.
@@ -360,9 +361,11 @@ python3 tests/check_reversals.py --work-dir "$MILAN_END_STATION_REVERSAL_SCRATCH
 The [freestanding check](../tests/check_freestanding.py) uses the configured C compiler and rejects hosted allocation, error, and print headers.
 The [reversal cases](../tests/check_reversals.py) cover destination addresses, LeaveAll isolation, validation, offsets, retry, timing, storage, registration changes, and the attribute key.
 They also check callback member order and strict bounded-header initialization.
-Two independent profile reversals delay withdrawal from IN and restart the LV deadline.
-The first must fail both immediate-indication tests while the deadline test still passes.
-The second must fail the deadline test while the immediate-indication tests still pass.
+Two independent profile reversals delay withdrawal from IN and from LV.
+The first must fail both immediate-indication tests from IN while the test after LeaveAll still passes.
+The second must fail the tests after LeaveAll and Re-declare! while those from IN still pass.
+A third restarts the LV deadline on a Leave, and must fail the VLAN, MAC and disabled-option tests.
+Three more give LeaveAll or Re-declare! the immediate withdrawal, and each must fail its deadline test.
 Additional reversals check build selection and application scope.
 Five grouping reversals split a Message, omit the PDU EndMark, reverse vector order, drop a vector, and remove the length bound.
 Each must fail its named [grouping tests](../tests/unit/grouping_test.c).
@@ -373,8 +376,8 @@ Seven scenario reversals miswire the [test bindings](../tests/features/switch_bi
 They swap enable and disable, disable the next port, skip connection, and swap connection with disconnection.
 Each must fail exactly its named [scenarios](../tests/features/switch.feature) with the expected assertion words.
 The runner's interpreter must import [behave](https://behave.readthedocs.io/en/stable/), because it also runs the scenarios before and after the plants.
-The runner lists 118 reversals.
-The default run of each profile selects 110 and skips eight: the attribute key's four and the end-station switches' four.
+The runner lists 126 reversals.
+The default run of each profile selects 118 and skips eight: the attribute key's four and the end-station switches' four.
 A --scale ON run selects the key's four, and --end-station ON adds the switches' four.
 Each run prints a SKIP line, with its reason, for every case it does not select.
 Its summary counts listed, selected, run, killed, survived and skipped cases.

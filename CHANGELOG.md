@@ -3,6 +3,18 @@
 
 ## Unreleased
 
+### Leave received in LV with the Milan option
+
+With [milan_rapid_leave](src/include/shish_lan/mrp.h), a Leave received in LV now withdraws at once, as one received in IN does.
+The [MAD](src/core/mrp_mad.c) stops the leave timer, enters MT and gives one Leave indication.
+Before, a Leave soon after a LeaveAll or Re-declare! waited for that timer.
+[Milan v1.2, clause 4.2.7.2.2](https://milanav.com/milan-faqs/) names only the IN cell.
+Its purpose, no wait of one LeaveTime for an explicit withdrawal, covers LV too.
+Received and transmitted LeaveAll and Re-declare! still start the leave timer.
+A replaced registration in LV also leaves through the received Leave, still with one Leave before the Join.
+Builds without the option keep [IEEE 802.1Q-2018, Table 10-4](https://standards.ieee.org/ieee/802.1Q/6844/).
+The [profile tests](tests/unit/milan_test.c) and the [reversal runner](tests/check_reversals.py) cover both cells.
+
 ### MVRP value 0
 
 A received VID 0 now registers the PVID of the receiving port, which the new `port_vid` callback of [mvrp_ctx](src/include/shish_lan/mvrp.h) gives.

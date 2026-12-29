@@ -50,7 +50,7 @@ flowchart TD
 The host passes payloads to [mrp_rx](../src/core/mrp_mad.c).
 The [parser](../src/core/mrp_pdu.c) calls the application's [decode callback](../src/include/shish_lan/mrp.h).
 The [state engine](../src/core/mrp_mad.c) then delivers indications and applies propagation policy.
-The [application option](integrator.md#milan-received-leave) selects immediate stream withdrawal for a received Leave in IN.
+The [application option](integrator.md#milan-received-leave) selects immediate stream withdrawal for a received Leave in IN or LV.
 Its default retains generic timer-based aging.
 Malformed known values reject the complete payload before indications.
 Higher versions skip unknown stream messages by their advertised list length.

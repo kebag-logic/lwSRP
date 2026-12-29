@@ -20,7 +20,7 @@ The [root build definition](../CMakeLists.txt) selects between host and embedded
 | Unit dependency absent | Host configuration fails. Headers and library are required. |
 | [ZEPHYR_BASE](../CMakeLists.txt) defined | Selects the module branch and returns before host configuration. |
 | [CONFIG_LWSRP](../Kconfig.zephyr) enabled | Builds protocol sources and default allocation and timer ports. |
-| [LWSRP_MILAN](../CMakeLists.txt) enabled | Selects immediate MSRP withdrawal on received Leave in IN. Defaults to OFF. |
+| [LWSRP_MILAN](../CMakeLists.txt) enabled | Selects immediate MSRP withdrawal on received Leave in IN and LV. Defaults to OFF. |
 | [LWSRP_SCALE](../CMakeLists.txt) enabled | Selects the timer wheel, the lookup buckets and the merged Message build, with identical behavior; see [port services](#port-platform-services). Defaults to OFF. |
 
 There are no project options for hardware selection or coverage.
@@ -46,16 +46,16 @@ The standard VLAN and MAC constructors leave the option disabled.
 sequenceDiagram
     participant Host
     participant Core as MSRP state
-    Host->>Core: Receive Leave while IN
-    Core->>Core: Enter MT
+    Host->>Core: Receive Leave while IN or LV
+    Core->>Core: Stop timer, enter MT
     Core-->>Host: Leave indication
     Note over Host,Core: Completed before receive returns
 ~~~
 
-This sequence implements [Milan v1.2, clause 4.2.7.2.2](https://milanav.com/milan-faqs/).
-It applies to an explicit received Leave in IN.
-A Leave received in LV preserves the original Leave timer deadline.
-Received LeaveAll still starts normal aging from IN.
+This sequence implements [Milan v1.2, clause 4.2.7.2.2](https://milanav.com/milan-faqs/) for a Leave received in IN.
+The option applies it to a Leave received in LV too, and stops the leave timer.
+So a Leave soon after a LeaveAll does not wait either.
+Received and transmitted LeaveAll and Re-declare! still start normal aging from IN.
 Local withdrawal does not remove a peer registration.
 The option does not select timer values or establish complete Milan conformance.
 Keep indication handlers within the [serialized callback contract](#lifetime-and-concurrency).

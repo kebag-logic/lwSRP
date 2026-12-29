@@ -234,7 +234,7 @@ This also applies after received or transmitted LeaveAll.
 The [recovery regression](../tests/unit/review_test.c) checks both events and cancellation beyond the original deadline.
 Evidence: [Registrar Join rows](../src/core/mrp_mad.c#L472).
 
-The optional [milan_rapid_leave](../src/include/shish_lan/mrp.h) changes only received Leave in IN.
+The optional [milan_rapid_leave](../src/include/shish_lan/mrp.h) changes only received Leave, in IN and in LV.
 The [Registrar handler](../src/core/mrp_mad.c#L857) selects this transition before applying the normal indication and propagation actions.
 The option is copied at application creation; its default is false.
 The [MSRP build setting](integrator.md#milan-received-leave) enables it for stream applications.
@@ -245,17 +245,21 @@ stateDiagram-v2
     direction LR
     IN --> MT: rLv / Lv
     IN --> LV: rLA / start timer
-    LV --> LV: rLv / no restart
+    LV --> MT: rLv / Lv, stop timer
     LV --> MT: timer / Lv
 ~~~
 
-Comparison: matches [Milan v1.2, clause 4.2.7.2.2](https://milanav.com/milan-faqs/) for the modified transition.
+Comparison: matches [Milan v1.2, clause 4.2.7.2.2](https://milanav.com/milan-faqs/) for the transition from IN.
+The clause names no change for LV, where this option extends its purpose.
+A Leave after a LeaveAll is the same explicit withdrawal, so it does not wait either.
 The specification link opens the publisher's access guidance.
 This comparison uses consolidated revision 1.2.
 The action Lv means a Leave indication.
 The other displayed transitions follow [IEEE 802.1Q-2018, Table 10-4](https://standards.ieee.org/ieee/802.1Q/6844/).
 No Leave timer starts during the immediate transition.
-An already leaving registration keeps its deadline and produces one indication when that deadline expires.
+An already leaving registration loses its timer and produces one indication, at the Leave.
+Without a Leave or Join it produces that indication when the timer expires.
+A [replaced registration](#stream-values-and-bounded-interests) takes the same received Leave, so its Leave still precedes the new Join.
 The [profile tests](../tests/unit/milan_test.c) check Talker Advertise, Talker Failed, and Listener registrations using a five-second interval.
 
 Received LeaveAll affects only the message's type on its ingress port.
