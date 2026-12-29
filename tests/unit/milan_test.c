@@ -177,16 +177,78 @@ static void finish_deadline(struct mrp_app *app)
     assert_that(leaves, is_equal_to(1));
 }
 
-Ensure(Milan, leave_in_lv_keeps_the_original_deadline)
+/* An explicit withdrawal from LV completes before receive returns, and ends the leave timer's work. */
+static void leave_from_lv(struct mrp_app *app, uint8_t type)
+{
+    check_state(app, MRP_REG_STATE_LV);
+    tick(200);
+    assert_that(leaves, is_equal_to(0));
+    receive_stream(app, type, MRP_ATTR_EVENT_LV, false);
+    assert_that(leaves, is_equal_to(1));
+    check_state(app, MRP_REG_STATE_MT);
+    receive_stream(app, type, MRP_ATTR_EVENT_LV, false);
+    /* A new registration outlives the deadline of the old one. */
+    receive_stream(app, type, MRP_ATTR_EVENT_NEW, false);
+    tick(600);
+    assert_that(joins, is_equal_to(2));
+    assert_that(leaves, is_equal_to(1));
+    check_state(app, MRP_REG_STATE_IN);
+}
+
+Ensure(Milan, leave_after_received_leaveall_is_immediate)
 {
     for (uint8_t type = MSRP_ATTR_TYPE_TALKER_ADV; type <= MSRP_ATTR_TYPE_LISTENER; ++type) {
         struct mrp_app *app = stream_app(true);
         register_stream(app, type);
         receive_stream(app, type, MRP_ATTR_EVENT_MT, true);
-        check_state(app, MRP_REG_STATE_LV);
+        leave_from_lv(app, type);
+        msrp_app_destroy(app);
+    }
+}
+
+Ensure(Milan, leave_after_redeclare_is_immediate)
+{
+    for (uint8_t type = MSRP_ATTR_TYPE_TALKER_ADV; type <= MSRP_ATTR_TYPE_LISTENER; ++type) {
+        struct mrp_app *app = stream_app(true);
+        register_stream(app, type);
+        mrp_port_role_change(app, 0, false);
+        leave_from_lv(app, type);
+        msrp_app_destroy(app);
+    }
+}
+
+/* Without a Leave, a LeaveAll still gives the peer its whole LeaveTime. */
+Ensure(Milan, received_leaveall_keeps_the_ieee_deadline)
+{
+    for (uint8_t type = MSRP_ATTR_TYPE_TALKER_ADV; type <= MSRP_ATTR_TYPE_LISTENER; ++type) {
+        struct mrp_app *app = stream_app(true);
+        register_stream(app, type);
+        receive_stream(app, type, MRP_ATTR_EVENT_MT, true);
         tick(200);
-        receive_stream(app, type, MRP_ATTR_EVENT_LV, false);
+        receive_stream(app, type, MRP_ATTR_EVENT_MT, true);
         finish_deadline(app);
+        msrp_app_destroy(app);
+    }
+}
+
+/* 35.2.6: the replaced registration leaves once, whether it was in IN or in LV. */
+Ensure(Milan, replaced_registration_leaves_once)
+{
+    for (unsigned leaving = 0; leaving <= 1; ++leaving) {
+        struct mrp_app *app = stream_app(true);
+        register_stream(app, MSRP_ATTR_TYPE_TALKER_ADV);
+        if (leaving) {
+            receive_stream(app, MSRP_ATTR_TYPE_TALKER_ADV, MRP_ATTR_EVENT_MT, true);
+            check_state(app, MRP_REG_STATE_LV);
+            tick(200);
+        }
+        receive_stream(app, MSRP_ATTR_TYPE_TALKER_FAILED, MRP_ATTR_EVENT_NEW, false);
+        assert_that(leaves, is_equal_to(1));
+        assert_that(joins, is_equal_to(2));
+        check_state(app, MRP_REG_STATE_IN);
+        tick(600);
+        assert_that(leaves, is_equal_to(1));
+        check_state(app, MRP_REG_STATE_IN);
         msrp_app_destroy(app);
     }
 }
@@ -322,12 +384,26 @@ Ensure(Milan, transmitted_leaveall_keeps_the_ieee_deadline)
     msrp_app_destroy(app);
 }
 
+Ensure(Milan, leave_after_transmitted_leaveall_is_immediate)
+{
+    struct mrp_app *app = stream_app(true);
+    tick(15000);
+    register_stream(app, MSRP_ATTR_TYPE_LISTENER);
+    uint8_t tx[256];
+    assert_that(mrp_transmit(app, 0, tx, sizeof(tx), accept, NULL), is_equal_to(1));
+    leave_from_lv(app, MSRP_ATTR_TYPE_LISTENER);
+    msrp_app_destroy(app);
+}
+
 TestSuite *milan_suite(void)
 {
     TestSuite *s = create_test_suite();
     add_test_with_context(s, Milan, talker_leave_in_is_immediate);
     add_test_with_context(s, Milan, listener_leave_in_is_immediate);
-    add_test_with_context(s, Milan, leave_in_lv_keeps_the_original_deadline);
+    add_test_with_context(s, Milan, leave_after_received_leaveall_is_immediate);
+    add_test_with_context(s, Milan, leave_after_redeclare_is_immediate);
+    add_test_with_context(s, Milan, received_leaveall_keeps_the_ieee_deadline);
+    add_test_with_context(s, Milan, replaced_registration_leaves_once);
     add_test_with_context(s, Milan, disabled_application_option_preserves_ieee_timing);
     add_test_with_context(s, Milan, msrp_constructor_selects_the_build_profile);
     add_test_with_context(s, Milan, mvrp_keeps_ieee_leave_timing);
@@ -335,5 +411,6 @@ TestSuite *milan_suite(void)
     add_test_with_context(s, Milan, local_withdrawal_keeps_the_peer_registered);
     add_test_with_context(s, Milan, redeclare_keeps_the_ieee_deadline);
     add_test_with_context(s, Milan, transmitted_leaveall_keeps_the_ieee_deadline);
+    add_test_with_context(s, Milan, leave_after_transmitted_leaveall_is_immediate);
     return s;
 }

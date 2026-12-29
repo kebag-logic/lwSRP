@@ -77,7 +77,9 @@ Ensure(Transmit, leaveall_then_withdrawal_retains_until_leave_expiry)
     assert_that(mrp_rx(a,0,pdu,sizeof(pdu)),is_equal_to(0));
     tick(200); pdu[5] = 0; pdu[15] = 5 * 36; left = 0;
     assert_that(mrp_rx(a,0,pdu,sizeof(pdu)),is_equal_to(0));
-    tick(299); assert_that(left,is_equal_to(0));
+    /* The Milan setting withdraws on the Leave itself, also from LV. */
+    assert_that(left,is_equal_to(LWSRP_MILAN ? 1 : 0));
+    tick(299); assert_that(left,is_equal_to(LWSRP_MILAN ? 1 : 0));
     tick(1); assert_that(left,is_equal_to(1));
     assert_that(mrp_rx(a,0,pdu,sizeof(pdu)),is_equal_to(0));
     tick(501); assert_that(left,is_equal_to(1));
