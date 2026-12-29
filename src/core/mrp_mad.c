@@ -71,7 +71,7 @@ _Static_assert((LWSRP_ATTR_BUCKETS & (LWSRP_ATTR_BUCKETS - 1u)) == 0u && LWSRP_A
 /*
  * A replaced registration (35.2.6, attr_replaces) takes rLv! and then the
  * leave timer's event. Where rLv! left its Registrar MT, as the Milan rapid
- * leave does from IN (milan_rapid_leave), the leave timer's row leaves MT
+ * leave does from IN and LV (milan_rapid_leave), the leave timer's row leaves MT
  * and both machines unchanged and indicates nothing (Tables 10-3 and 10-4),
  * so 1 delivers it only where rLv! left the Registrar elsewhere: every
  * output, indication, observation and their order are the same. 0 delivers
@@ -858,12 +858,18 @@ static int reg_event(struct mrp_app *app, struct mrp_attr_inst *ai,
                      enum mrp_event ev, uint8_t port_id, bool changed)
 {
     const struct reg_entry *e = &reg_table[ev][ai->reg];
-    /* Milan v1.2 4.2.7.2.2 replaces only the IN / rLv! cell. */
+    /*
+     * Milan v1.2 4.2.7.2.2 names the IN / rLv! cell. Its note gives the
+     * purpose: an explicit withdrawal must not take a LeaveTime of 5 s. A
+     * Leave that arrives after a LeaveAll or Re-declare! started the leave
+     * timer is the same withdrawal, so the LV / rLv! cell follows and stops
+     * that timer. rLA!, txLA! and Re-declare! keep Table 10-4.
+     */
     static const struct reg_entry milan_leave = {
-        REG_IND_LV, REG_TIMER_NONE, MRP_REG_STATE_MT
+        REG_IND_LV, REG_TIMER_STOP, MRP_REG_STATE_MT
     };
     if (app->ops->milan_rapid_leave && ev == MRP_EVENT_RLV &&
-        ai->reg == MRP_REG_STATE_IN) {
+        (ai->reg == MRP_REG_STATE_IN || ai->reg == MRP_REG_STATE_LV)) {
         e = &milan_leave;
     }
 
