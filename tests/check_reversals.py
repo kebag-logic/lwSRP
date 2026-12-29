@@ -101,12 +101,15 @@ CASES = [
     ("bounded-header-initialization", PDU, "uint16_t vh = 0;",
      "uint16_t vh;", "strict"),
     ("milan-delayed-in-leave", MAD,
-     "if (app->ops->milan_rapid_leave && ev == MRP_EVENT_RLV &&",
-     "if (false && app->ops->milan_rapid_leave && ev == MRP_EVENT_RLV &&", "unit"),
-    ("milan-restarted-lv-deadline", MAD,
+     "(ai->reg == MRP_REG_STATE_IN || ai->reg == MRP_REG_STATE_LV)",
+     "ai->reg == MRP_REG_STATE_LV", "unit"),
+    ("milan-delayed-lv-leave", MAD,
+     "(ai->reg == MRP_REG_STATE_IN || ai->reg == MRP_REG_STATE_LV)",
+     "ai->reg == MRP_REG_STATE_IN", "unit"),
+    ("restarted-lv-deadline", MAD,
      "const struct reg_entry *e = &reg_table[ev][ai->reg];",
      "const struct reg_entry *e = &reg_table[ev][ai->reg];\n"
-     "    if (app->ops->milan_rapid_leave && ev == MRP_EVENT_RLV && ai->reg == MRP_REG_STATE_LV) {\n"
+     "    if (ev == MRP_EVENT_RLV && ai->reg == MRP_REG_STATE_LV) {\n"
      "        e = &reg_table[MRP_EVENT_RLV][MRP_REG_STATE_IN];\n    }", "unit"),
     ("milan-profile-selection", MSRP,
      ".milan_rapid_leave = LWSRP_MILAN != 0,",
@@ -164,6 +167,8 @@ CASES = [
      '(ev == MRP_EVENT_RLV || ev == MRP_EVENT_REDECLARE) &&', "unit"),
     ('milan-transmitted-leaveall-scope', MAD, 'ev == MRP_EVENT_RLV &&',
      '(ev == MRP_EVENT_RLV || ev == MRP_EVENT_TXLA) &&', "unit"),
+    ('milan-received-leaveall-scope', MAD, 'ev == MRP_EVENT_RLV &&',
+     '(ev == MRP_EVENT_RLV || ev == MRP_EVENT_RLA) &&', "unit"),
     ('received-leaveall-restart', MAD, 'la_event(rc->ps, MRP_EVENT_RLA);',
      '/* Plant: omit participant LeaveAll restart. */', "unit"),
     ("embedded-switch-source", "CMakeLists.txt", "      src/core/switch.c\n", "", "embedded"),
@@ -287,7 +292,7 @@ REQUIRED_FAILURES = {
     'flush-deadline': ['flush_allocation_failures_retry_withdrawal_on_the_next_tick'],
     'flush-observer': ['failed_flush_reports_continuous_observer_transitions'],
     'replacement-lv': ['declared_replacement_from_lv_keeps_leave_before_join_at_every_allocation'],
-    'replacement-leave-timer': ['replacement_from_lv_keeps_leave_before_join_at_every_allocation'],
+    'replacement-leave-timer': ['replaced_registration_leaves_once'],
     'replacement-in-place-order': ['replacement_allocation_failures_keep_leave_before_join'],
     'replacement-in-place-lv': ['replacement_from_lv_keeps_leave_before_join_at_every_allocation'],
     'receive-instance-stop': ['reservation_failure_stops_later_receive_messages'],
@@ -352,10 +357,14 @@ REQUIRED_FAILURES = {
     'reclaim-leaving-observer': ['leaving_observer_is_retained_until_its_pending_transmission'],
     'milan-redeclare-scope': ['redeclare_keeps_the_ieee_deadline'],
     'milan-transmitted-leaveall-scope': ['transmitted_leaveall_keeps_the_ieee_deadline'],
+    'milan-received-leaveall-scope': ['received_leaveall_keeps_the_ieee_deadline'],
     'received-leaveall-restart': ['received_leaveall_restarts_the_participant_deadline'],
     "unknown-stream-message": ["later_versions_skip_unknown_messages_in_every_application", "later_versions_skip_unknown_stream_messages"],
     "milan-delayed-in-leave": ["talker_leave_in_is_immediate", "listener_leave_in_is_immediate"],
-    "milan-restarted-lv-deadline": ["leave_in_lv_keeps_the_original_deadline"],
+    "milan-delayed-lv-leave": ["leave_after_received_leaveall_is_immediate", "leave_after_redeclare_is_immediate",
+                               "leave_after_transmitted_leaveall_is_immediate"],
+    "restarted-lv-deadline": ["mvrp_keeps_ieee_leave_timing", "mmrp_keeps_ieee_leave_timing",
+                              "disabled_application_option_preserves_ieee_timing"],
     "milan-profile-selection": ["msrp_constructor_selects_the_build_profile"],
     "milan-option-scope": ["mvrp_keeps_ieee_leave_timing", "mmrp_keeps_ieee_leave_timing",
                            "disabled_application_option_preserves_ieee_timing"],
@@ -481,8 +490,8 @@ def main():
                 killed = rc != 0 and "Failure:" in output
                 killed = killed and all(name in output for name in REQUIRED_FAILURES.get(label, []))
                 if label == "milan-delayed-in-leave":
-                    killed = killed and "leave_in_lv_keeps_the_original_deadline" not in output
-                if label == "milan-restarted-lv-deadline":
+                    killed = killed and "leave_after_received_leaveall_is_immediate" not in output
+                if label == "milan-delayed-lv-leave":
                     killed = killed and "leave_in_is_immediate" not in output
             elif check == "scenario":
                 if run(label + "-build", build_command)[0]:
