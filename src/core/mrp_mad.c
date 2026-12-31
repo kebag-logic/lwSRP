@@ -1230,8 +1230,12 @@ static void rx_on_attr(void *raw_ctx, uint8_t attr_type,
     }
     bool declares = attr_event == MRP_ATTR_EVENT_NEW || attr_event == MRP_ATTR_EVENT_JOININ ||
                     attr_event == MRP_ATTR_EVENT_JOINMT;
-    struct mrp_attr_inst *ai = previous && !declares ? previous :
-        get_or_create_attr(rc->app, rc->ps, rc->port_id, attr_type, attr_val);
+    struct mrp_attr_inst *ai = previous;
+    if (!ai) {
+        ai = get_or_create_attr(rc->app, rc->ps, rc->port_id, attr_type, attr_val);
+    } else if (declares) {
+        memcpy(ai->attr_val, attr_val, attr_store_len(rc->app->ops, attr_type));
+    }
     if (!ai) {
         rc->error = -SHLAN_ERROR_NO_MEMORY;
         return;
